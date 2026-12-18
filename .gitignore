@@ -1,0 +1,6 @@
+build/
+.DS_Store
+xcuserdata/
+Config/Local.xcconfig
+Config/*.plist
+F13.xcodeproj/

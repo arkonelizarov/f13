@@ -1,0 +1,65 @@
+#!/bin/bash
+# Builds F13 with Xcode. Needs XcodeGen.
+# Usage: build.sh [--install] | build.sh --test | build.sh --screenshot | build.sh --release [BUILD_SETTING=VALUE ...]
+# --release needs your developer team in Config/Local.xcconfig: it signs with Developer ID, has Apple notarize the
+# app and writes build/F13.zip for any Mac. The other builds are signed for this Mac only.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+root=$PWD
+mkdir -p build/F13.iconset build/tools
+
+swiftc -swift-version 6 -parse-as-library -o build/tools/icon Sources/F13/Logo.swift scripts/icon.swift
+build/tools/icon build/F13.iconset
+iconutil -c icns build/F13.iconset -o build/F13.icns
+xcodegen generate --quiet
+
+case ${1:-} in
+--test)
+	exec xcodebuild test -quiet -project F13.xcodeproj -scheme Tests -destination "platform=macOS,arch=arm64" -derivedDataPath build/xcode.noindex
+	;;
+--screenshot)
+	# Draws the real window with made-up keyboards. Opens nothing and changes no keys.
+	swiftc -swift-version 6 -parse-as-library -emit-library -static -emit-module -module-name F13Core \
+		-emit-module-path build/tools/F13Core.swiftmodule -o build/tools/libF13Core.a Sources/F13Core/*.swift
+	swiftc -swift-version 6 -I build/tools -L build/tools -lF13Core -o build/tools/screenshot \
+		scripts/screenshot/main.swift $(ls Sources/F13/*.swift | grep -v F13App.swift)
+	mkdir -p build/pictures
+	build/tools/screenshot build/pictures
+	cp build/pictures/screenshot.png docs/screenshot.png
+	cp build/F13.iconset/icon_256x256.png docs/icon.png
+	exit
+	;;
+--release)
+	archive=build/release.noindex/F13.xcarchive
+	rm -rf build/release.noindex build/F13.zip
+	mkdir -p build/release.noindex
+	xcodebuild archive -quiet -project F13.xcodeproj -scheme F13 -configuration Release \
+		-destination "generic/platform=macOS" -derivedDataPath build/xcode.noindex -archivePath "$archive" \
+		-allowProvisioningUpdates "${@:2}"
+	xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist Config/Export/ExportOptions.plist \
+		-exportPath build/release.noindex/upload -allowProvisioningUpdates
+	echo "Uploaded. Waiting for Apple's check…"
+	for _ in $(seq 1 60); do
+		if xcodebuild -exportNotarizedApp -archivePath "$archive" -exportPath build/release.noindex/app >/dev/null 2>&1; then
+			ditto -c -k --keepParent build/release.noindex/app/F13.app build/F13.zip
+			echo "Ready: build/F13.zip"
+			exit 0
+		fi
+		sleep 20
+	done
+	echo "Apple has not approved the app yet. See Xcode → Window → Organizer." >&2
+	exit 1
+	;;
+esac
+
+xcodebuild build -quiet -project F13.xcodeproj -scheme F13 -configuration Release \
+	-destination "platform=macOS,arch=arm64" -derivedDataPath build/xcode.noindex CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
+app=build/xcode.noindex/Build/Products/Release/F13.app
+# Keep this working copy out of Spotlight and "Open With".
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$root/$app" || true
+echo "Built: $app"
+
+if [[ " $* " == *" --install "* ]]; then
+	ditto "$app" /Applications/F13.app
+	echo "Installed: /Applications/F13.app"
+fi

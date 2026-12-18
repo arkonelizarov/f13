@@ -1,0 +1,49 @@
+name: F13
+options:
+  deploymentTarget: { macOS: "14.0" }
+  createIntermediateGroups: true
+configFiles: { Debug: Config/Signing.xcconfig, Release: Config/Signing.xcconfig }
+settings:
+  base:
+    ARCHS: arm64
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_HARDENED_RUNTIME: YES
+targets:
+  F13Core:
+    type: library.static
+    platform: macOS
+    sources: [Sources/F13Core]
+    settings: { base: { DEFINES_MODULE: YES } }
+  F13:
+    type: application
+    platform: macOS
+    sources:
+      - Sources/F13
+      - { path: build/F13.icns, buildPhase: resources, optional: true }
+    dependencies: [{ target: F13Core }]
+    info:
+      path: Config/F13-Info.plist
+      properties:
+        CFBundleDisplayName: F13
+        CFBundleIconFile: F13
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSUIElement: true
+        F13Team: $(DEVELOPMENT_TEAM)
+        F13UpdateRepository: $(F13_UPDATE_REPOSITORY)
+    settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: $(F13_BUNDLE_ID) } }
+  F13CoreTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [Tests/F13CoreTests]
+    dependencies: [{ target: F13Core }]
+    settings: { base: { GENERATE_INFOPLIST_FILE: YES, CODE_SIGN_STYLE: Manual, CODE_SIGN_IDENTITY: "-", DEVELOPMENT_TEAM: "" } }
+schemes:
+  F13:
+    build: { targets: { F13: all } }
+  Tests:
+    build: { targets: { F13CoreTests: [test] } }
+    test: { targets: [F13CoreTests] }

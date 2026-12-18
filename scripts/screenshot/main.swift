@@ -1,0 +1,88 @@
+// Usage: screenshot FOLDER. Draws the real window and the logo into PNG files, with made-up keyboards.
+// No window appears on screen and no real key is touched.
+import AppKit
+import F13Core
+import SwiftUI
+
+final class FakeKeyboard: Keyboard {
+    var mapping: [KeyMapping] = []
+    func write(_ mapping: [KeyMapping]) -> Bool { self.mapping = mapping; return true }
+}
+
+func picture(_ size: NSSize, _ draw: () -> Void) -> NSBitmapImageRep {
+    let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2), bitsPerSample: 8,
+                                  samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    bitmap.size = size
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+    draw()
+    NSGraphicsContext.restoreGraphicsState()
+    return bitmap
+}
+
+MainActor.assumeIsolated {
+    let folder = URL(filePath: CommandLine.arguments[1])
+    @MainActor func save(_ bitmap: NSBitmapImageRep, _ name: String) {
+        try! bitmap.representation(using: .png, properties: [:])!.write(to: folder.appending(path: name))
+    }
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.prohibited)
+
+    @MainActor func panel(_ name: String, dark: Bool = false, waiting: Bool = false) {
+        NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        let suite = "F13Screenshot-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let keyboard = FakeKeyboard()
+        keyboard.mapping = [KeyMapping(source: SourceKey.capsLock, target: FunctionKey.f18.usage),
+                            KeyMapping(source: SourceKey(keyCode: 54)!.usage, target: FunctionKey.f13.usage)]
+        let model = AppModel(defaults: defaults) { [keyboard] }
+        model.refresh()
+        if waiting { model.choose(.f19) }
+        let view = NSHostingView(rootView: PanelView(model: model))
+        view.frame = NSRect(origin: .zero, size: view.fittingSize)
+        let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = view
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        let size = view.bounds.size
+        let shot = picture(size) {}
+        view.cacheDisplay(in: view.bounds, to: shot)
+        let margin = 60.0
+        save(picture(NSSize(width: size.width + 2 * margin, height: size.height + 2 * margin)) {
+            let rect = NSRect(x: margin, y: margin, width: size.width, height: size.height)
+            let shape = NSBezierPath(roundedRect: rect, xRadius: 14, yRadius: 14)
+            let context = NSGraphicsContext.current!.cgContext
+            context.saveGState()
+            context.setShadow(offset: CGSize(width: 0, height: -16), blur: 40, color: NSColor.black.withAlphaComponent(0.35).cgColor)
+            NSColor.white.set()
+            shape.fill()
+            context.restoreGState()
+            context.saveGState()
+            shape.addClip()
+            shot.draw(in: rect)
+            context.restoreGState()
+            NSColor.gray.withAlphaComponent(0.4).set()
+            shape.lineWidth = 0.5
+            shape.stroke()
+        }, name)
+        model.cancel()
+    }
+    panel("screenshot.png")
+    panel("waiting.png", waiting: true)
+    panel("dark.png", dark: true)
+
+    // The app icon, then the menu bar logo in its three states: large, and at its real size on light and dark.
+    save(picture(NSSize(width: 760, height: 260)) {
+        NSColor.white.set()
+        NSRect(x: 0, y: 0, width: 760, height: 260).fill()
+        Logo.drawAppIcon(in: CGRect(x: 10, y: 10, width: 240, height: 240))
+        NSColor.black.set()
+        NSRect(x: 270, y: 30, width: 470, height: 40).fill()
+        for (index, state) in [Logo.asleep, Logo.waiting, Logo.happy].enumerated() {
+            let x = 290 + 155 * Double(index)
+            Logo.draw(state, in: CGRect(x: x, y: 130, width: 110, height: 104), color: .black)
+            Logo.draw(state, in: CGRect(x: x + 45, y: 86, width: 19, height: 18), color: .black)
+            Logo.draw(state, in: CGRect(x: x + 45, y: 41, width: 19, height: 18), color: .white)
+        }
+    }, "logo.png")
+}

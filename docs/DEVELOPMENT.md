@@ -1,0 +1,24 @@
+# Development
+
+You need Xcode and XcodeGen (`brew install xcodegen`).
+
+| Command | What it does |
+| --- | --- |
+| `scripts/build.sh` | Builds F13 for this Mac. `--install` also copies it to Applications. |
+| `scripts/build.sh --test` | Runs the tests. They use made-up keyboards and never touch real keys. |
+| `scripts/build.sh --screenshot` | Draws the window and the logo into `build/pictures` and updates those in `docs`, without opening anything. |
+| `scripts/build.sh --release` | Makes `build/F13.zip`, signed and notarized, for any Mac. |
+
+A release needs `Config/Local.xcconfig`; see `Config/Signing.xcconfig` for what goes into it.
+
+## How it works
+
+F13 sets macOS's own `UserKeyMapping`, the same setting as `hidutil property --set`. There is no driver and no
+background process that sees key presses; macOS itself does the swap.
+
+- **Merging.** Each keyboard's mapping is read first, and entries from other tools are written back unchanged.
+  A key that another tool already turned into F13 to F20 shows up in the window.
+- **Staying.** macOS forgets the mapping at restart, and a new keyboard starts without one. So F13 sets it at launch
+  (and again up to a minute later, after other login scripts), after sleep, and when a keyboard is connected.
+- **Choosing.** While a key is chosen, the mapping is paused, so keys already in use can be moved. The choice is saved first.
+- **Limit.** Keyboards define F13 to F24, but macOS has no key codes after F20, so apps would not see the rest.
