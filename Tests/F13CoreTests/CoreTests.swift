@@ -231,6 +231,18 @@ final class CoreTests: KeyTestCase {
         XCTAssertEqual(good.mapping, [map(caps, .f18)])
     }
 
+    func testADeviceThatNeverTakesAMappingIsNotReported() {
+        let deaf = FakeKeyboard(), good = FakeKeyboard([map(caps, .f18)], id: "two")
+        deaf.refuses = true
+        shared = good.mapping
+        let remapper = remapper(deaf, good)
+        XCTAssertTrue(remapper.apply(), "the keys are in place on the real keyboard")
+        XCTAssertTrue(remapper.assign(rightCommand, to: .f13))
+        good.refuses = true
+        XCTAssertFalse(remapper.release(.f13), "a real refusal is still reported")
+        XCTAssertFalse(remapper.assign(rightOption, to: .f14))
+    }
+
     func testCapsLockIsTurnedOffWheneverItIsMapped() {
         let remapper = remapper(FakeKeyboard())
         _ = remapper.assign(rightCommand, to: .f13)

@@ -85,7 +85,8 @@ public final class Remapper {
     }
 
     /// Writes only where something differs, and reads it back: macOS can ignore a mapping without saying so.
-    /// False if every keyboard that needed a change refused it.
+    /// False if every keyboard that needed a change refused it. Some Macs have a built-in device that counts as a
+    /// keyboard but never takes a mapping; it does not matter while another keyboard has the keys.
     @discardableResult
     private func write(_ wanted: Assignments) -> Bool {
         let keyboards = system.keyboards()
@@ -101,12 +102,13 @@ public final class Remapper {
         safe.lifted.merge(wanted.lifted) { new, _ in new }
         save(safe)
 
-        var tried = 0, refused = 0
+        var tried = 0, refused = 0, refusedWithKeys = 0
         for plan in plans where Set(plan.mapping) != Set(plan.live) {
             tried += 1
             plan.keyboard.write(plan.mapping)
             if Set(plan.keyboard.mapping) != Set(plan.mapping) {
                 refused += 1
+                if !plan.live.isEmpty { refusedWithKeys += 1 }
             } else if plan.mapping.contains(where: { $0.source == SourceKey.capsLock }) {
                 // Otherwise it could stay on with no key left to turn it off.
                 system.turnOffCapsLock()
@@ -115,7 +117,8 @@ public final class Remapper {
         assignments = next
         save(next)
         inUse = currentKeys(keyboards)
-        return tried == 0 || refused < tried
+        let isInPlace = plans.contains { !$0.mapping.isEmpty && Set($0.live) == Set($0.mapping) }
+        return refused < tried || refusedWithKeys == 0 && (tried == 0 || isInPlace)
     }
 
     private func currentKeys(_ keyboards: [any Keyboard]) -> [FunctionKey: [UInt64]] {
