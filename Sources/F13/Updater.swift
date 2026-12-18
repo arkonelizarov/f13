@@ -11,7 +11,6 @@ final class Updater {
     private let bundleID = Bundle.main.bundleIdentifier ?? ""
     private let current = Version(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") ?? Version("0")!
     private var isRunning = false
-    private var failed: Version?
     private var clearing: Task<Void, Never>?
     private var isEnabled: @MainActor () -> Bool = { false }
     private var canRestart: @MainActor () -> Bool = { false }
@@ -37,31 +36,32 @@ final class Updater {
     }
 
     /// Looks for a newer release right now and installs it.
-    /// A version that could not be installed is left alone until F13 restarts or the user asks `again`.
-    func check(again: Bool = false) async {
-        if again { failed = nil }
+    func check() async {
         guard !repository.isEmpty, !team.isEmpty, isEnabled(), !isRunning else { return }
         isRunning = true
         defer { isRunning = false }
         clearing?.cancel()
         onNote("Checking…")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "F13-update-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
         do {
             let release = try await latestRelease()
-            if release.version == failed { return onNote("Could not update") }
             if current < release.version {
+                // Also when macOS runs a fresh download from a read-only place.
+                guard FileManager.default.isWritableFile(atPath: Bundle.main.bundleURL.deletingLastPathComponent().path) else {
+                    onNote("Move F13 to Applications to update")
+                    return
+                }
                 onNote("Updating to \(release.version)…")
-                let app = try await download(release)
-                defer { try? FileManager.default.removeItem(at: app.deletingLastPathComponent()) }
-                failed = release.version
-                try verify(app, version: release.version)
-                // Never while the window is open, and not if auto-update was turned off meanwhile.
-                while isEnabled(), !canRestart() { try await Task.sleep(for: .seconds(5)) }
+                let app = try await download(release, to: folder)
+                try await verify(app, version: release.version)
+                // Not while F13 is in use, and not if auto-update was turned off meanwhile.
+                while isEnabled(), !canRestart() { try await Task.sleep(for: .seconds(1)) }
                 if isEnabled() {
-                    // Checked again, because the download may have been lying there for a while.
-                    try verify(app, version: release.version)
+                    // Once more, because the wait may have been long.
+                    try await verify(app, version: release.version)
                     try install(app)
                 }
-                failed = nil
                 onNote(nil)
                 return
             }
@@ -78,76 +78,44 @@ final class Updater {
         }
     }
 
-    private struct Release { let version: Version; let zip: URL }
-
     private func latestRelease() async throws -> Release {
         var request = URLRequest(url: URL(string: "https://api.github.com/repos/\(repository)/releases/latest")!)
         // Otherwise an answer up to a minute old may come from the cache.
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw UpdateError("GitHub did not answer.") }
-        struct Asset: Decodable { let name: String; let browser_download_url: URL }
-        struct Body: Decodable { let tag_name: String; let assets: [Asset] }
-        let body = try JSONDecoder().decode(Body.self, from: data)
-        guard let version = Version(body.tag_name),
-              let zip = body.assets.first(where: { $0.name == "F13.zip" })?.browser_download_url,
-              zip.scheme == "https" else { throw UpdateError("The release has no F13.zip.") }
-        return Release(version: version, zip: zip)
+        return try Release(json: try await fetch(request, limit: 1_000_000))
     }
 
-    private func download(_ release: Release) async throws -> URL {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "F13-update-" + UUID().uuidString)
+    nonisolated private func fetch(_ request: URLRequest, limit: Int) async throws -> Data {
+        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        // Leaving early, for any reason, also ends the download.
+        defer { bytes.task.cancel() }
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw UpdateError("GitHub did not answer.") }
+        return try await Data(bytes, limit: limit)
+    }
+
+    /// Off the main thread, like `verify`: both take a while.
+    nonisolated private func download(_ release: Release, to folder: URL) async throws -> URL {
+        let zip = try await fetch(URLRequest(url: release.zip), limit: release.size)
+        guard zip.count == release.size else { throw UpdateError("The download failed.") }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let app = folder.appending(path: "F13.app")
         let file = folder.appending(path: "F13.zip")
-        do {
-            try await Self.save(release.zip, to: file, limit: 50_000_000)
-        } catch {
-            try? FileManager.default.removeItem(at: folder)
-            throw error
-        }
-        // Away from the main thread, so the window keeps working meanwhile.
-        let status = try await Task.detached {
-            defer { try? FileManager.default.removeItem(at: file) }
-            let unzip = Process()
-            unzip.executableURL = URL(filePath: "/usr/bin/ditto")
-            unzip.arguments = ["-x", "-k", file.path, folder.path]
-            try unzip.run()
-            unzip.waitUntilExit()
-            return unzip.terminationStatus
-        }.value
-        guard status == 0, FileManager.default.fileExists(atPath: app.path) else {
-            try? FileManager.default.removeItem(at: folder)
-            throw UpdateError("The download is not a F13 app.")
+        try zip.write(to: file)
+        let unzip = Process()
+        unzip.executableURL = URL(filePath: "/usr/bin/ditto")
+        unzip.arguments = ["-x", "-k", file.path, folder.path]
+        try unzip.run()
+        unzip.waitUntilExit()
+        let app = folder.appending(path: "F13.app")
+        guard unzip.terminationStatus == 0, FileManager.default.fileExists(atPath: app.path) else {
+            throw UpdateError("The download is not an F13 app.")
         }
         return app
     }
 
-    /// Downloads a file, but never more than `limit` bytes, whatever size the server names.
-    nonisolated static func save(_ url: URL, to file: URL, limit: Int) async throws {
-        let (bytes, response) = try await URLSession.shared.bytes(from: url)
-        if let status = (response as? HTTPURLResponse)?.statusCode, status != 200 { throw UpdateError("The download failed.") }
-        guard response.expectedContentLength <= Int64(limit) else { throw UpdateError("The download is too large.") }
-        try Data().write(to: file)
-        let output = try FileHandle(forWritingTo: file)
-        defer { try? output.close() }
-        var buffer = Data(), total = 0
-        for try await byte in bytes {
-            buffer.append(byte)
-            total += 1
-            guard total <= limit else { throw UpdateError("The download is too large.") }
-            if buffer.count == 65_536 {
-                try output.write(contentsOf: buffer)
-                buffer.removeAll(keepingCapacity: true)
-            }
-        }
-        try output.write(contentsOf: buffer)
-    }
-
     /// Same identifier, same team, Developer ID, notarized, every nested part intact, and the version
     /// the release promised.
-    func verify(_ app: URL, version: Version) throws {
+    nonisolated func verify(_ app: URL, version: Version) async throws {
         var code: SecStaticCode?
         var requirement: SecRequirement?
         let text = "anchor apple generic and identifier \"\(bundleID)\" and certificate leaf[subject.OU] = \"\(team)\""
@@ -160,31 +128,20 @@ final class Updater {
         guard SecStaticCodeCheckValidity(code, flags, requirement) == errSecSuccess else {
             throw UpdateError("The download is not signed by F13's developer.")
         }
-        let found = Self.identity(of: app)
-        guard found.id == bundleID, found.version == version else {
-            throw UpdateError("The download is not the expected version.")
-        }
+        guard Release.version(of: app) == version else { throw UpdateError("The download is not the expected version.") }
     }
 
-    /// Read from disk every time. `Bundle` would repeat its first answer for the same path.
-    static func identity(of app: URL) -> (id: String?, version: Version?) {
-        let info = try? NSDictionary(contentsOf: app.appending(path: "Contents/Info.plist"), error: ())
-        return (info?["CFBundleIdentifier"] as? String, (info?["CFBundleShortVersionString"] as? String).flatMap { Version($0) })
-    }
-
-    /// Swaps the app in place and opens the new copy.
+    /// Swaps the app in place and opens the new copy quietly, once this one is gone.
     private func install(_ app: URL) throws {
         let installed = Bundle.main.bundleURL
         _ = try FileManager.default.replaceItemAt(installed, withItemAt: app)
         let reopen = Process()
         reopen.executableURL = URL(filePath: "/bin/sh")
-        reopen.arguments = ["-c", "sleep 2; /usr/bin/open \"$0\"", installed.path]
+        reopen.arguments = ["-c", "while /bin/kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; /usr/bin/open -g \"$0\"",
+                            installed.path, String(ProcessInfo.processInfo.processIdentifier)]
         try reopen.run()
+        // Quitting skips the usual cleanup.
+        try? FileManager.default.removeItem(at: app.deletingLastPathComponent())
         NSApp.terminate(nil)
     }
-}
-
-private struct UpdateError: LocalizedError {
-    let errorDescription: String?
-    init(_ text: String) { errorDescription = text }
 }

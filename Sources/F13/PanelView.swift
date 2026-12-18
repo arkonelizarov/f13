@@ -57,7 +57,7 @@ struct PanelView: View {
             button(.update, model.autoUpdate ? .updateOn : .updateOff, isOn: model.autoUpdate) { model.autoUpdate.toggle() }
                 .accessibilityLabel("Auto-update")
                 .accessibilityValue(model.autoUpdate ? "On" : "Off")
-                .accessibilityHint("Version \(version)")
+                .accessibilityHint(model.autoUpdate ? model.updateNote ?? "Version \(version)" : "Version \(version)")
             button(.quit, .quit) { NSApp.terminate(nil) }
                 .accessibilityLabel("Quit F13")
         }

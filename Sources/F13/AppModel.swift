@@ -15,11 +15,12 @@ final class AppModel: ObservableObject {
     @Published var autoUpdate: Bool {
         didSet {
             defaults.set(autoUpdate, forKey: "autoUpdate")
-            if autoUpdate, !oldValue { Task { await updater.check(again: true) } }
+            lastUsed = .now
+            if autoUpdate, !oldValue { Task { await updater.check() } }
         }
     }
     /// What the updater is doing right now, if anything.
-    @Published private(set) var updateNote: String?
+    @Published var updateNote: String?
 
     private static let refused = "macOS refused the change. Please try again."
     private let defaults: UserDefaults
@@ -29,8 +30,11 @@ final class AppModel: ObservableObject {
     private let capture = KeyCapture()
     private var watcher: KeyboardWatcher?
     private var taking: Task<Void, Never>?
-    /// While the window is open, an update waits.
     private var isOpen = false
+    private var lastUsed = ContinuousClock.now
+    /// An update waits until the window is closed or was left alone for five minutes, and never cuts off a choice.
+    var isUnused: Bool { isUnused(at: .now) }
+    func isUnused(at now: ContinuousClock.Instant) -> Bool { waiting == nil && (!isOpen || now - lastUsed > .seconds(300)) }
 
     init(defaults: UserDefaults = .standard, system: KeyboardSystem = .mac) {
         func info(_ key: String) -> String { Bundle.main.object(forInfoDictionaryKey: key) as? String ?? "" }
@@ -58,12 +62,13 @@ final class AppModel: ObservableObject {
             }
         }
         updater.onNote = { [weak self] in self?.updateNote = $0 }
-        updater.start(isEnabled: { [weak self] in self?.autoUpdate ?? false }, canRestart: { [weak self] in self?.isOpen == false })
+        updater.start(isEnabled: { [weak self] in self?.autoUpdate ?? false }, canRestart: { [weak self] in self?.isUnused ?? false })
     }
 
     func opened() {
         guard !isOpen else { return }
         isOpen = true
+        lastUsed = .now
         autoLaunch = SMAppService.mainApp.status == .enabled
         refresh()
     }
@@ -89,6 +94,7 @@ final class AppModel: ObservableObject {
 
     /// Waits for a key press that becomes `key`. A second click cancels.
     func choose(_ key: FunctionKey) {
+        lastUsed = .now
         guard waiting != key else { return cancel() }
         taking?.cancel()
         taking = nil
@@ -101,12 +107,14 @@ final class AppModel: ObservableObject {
 
     func cancel() {
         guard waiting != nil else { return }
+        lastUsed = .now
         taking?.cancel()
         stopWaiting()
         report(remapper.resume())
     }
 
     func release(_ key: FunctionKey) {
+        lastUsed = .now
         cancel()
         report(remapper.release(key))
     }
@@ -121,6 +129,7 @@ final class AppModel: ObservableObject {
         taking = Task {
             await KeyCapture.released(code)
             guard !Task.isCancelled else { return }
+            lastUsed = .now
             stopWaiting()
             report(remapper.assign(source.usage, to: key))
         }
@@ -144,6 +153,7 @@ final class AppModel: ObservableObject {
 
     /// The switch shows what macOS says, because the user can also change it in System Settings.
     func setAutoLaunch(_ isOn: Bool) {
+        lastUsed = .now
         let item = SMAppService.mainApp
         do {
             if isOn { try item.register() } else { try item.unregister() }

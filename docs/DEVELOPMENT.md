@@ -28,6 +28,7 @@ background process that sees key presses; macOS itself does the swap.
 
 ## Updates
 
-Every hour, and whenever auto-update is turned on, F13 asks GitHub for the latest release of `F13_UPDATE_REPOSITORY`.
-It installs `F13.zip` only if the app is signed by the same team's Developer ID, notarized by Apple and newer, and
-only while the window is closed. Without that setting F13 never goes online.
+A minute after it starts, then every hour, and whenever auto-update is turned on, F13 asks GitHub for the latest release of
+`F13_UPDATE_REPOSITORY`. It downloads `F13.zip`, never more than the size the release names, and installs it only if the app
+is signed by the same team's Developer ID, notarized by Apple and newer. The check is repeated right before the app is
+replaced, once the window is closed or was left alone for five minutes. Without that setting F13 never goes online.

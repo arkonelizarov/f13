@@ -347,37 +347,73 @@ final class AppModelTests: KeyTestCase {
         model.cancel()
     }
 
-    func testADownloadStopsAtItsLimit() async throws {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "F13Tests-" + UUID().uuidString)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let source = folder.appending(path: "source"), copy = folder.appending(path: "copy")
-        let content = Data((0..<200_000).map { UInt8(truncatingIfNeeded: $0) })
-        try content.write(to: source)
-        try await Updater.save(source, to: copy, limit: content.count)
-        XCTAssertEqual(try Data(contentsOf: copy), content)
-        do {
-            try await Updater.save(source, to: copy, limit: content.count - 1)
-            XCTFail("A file over the limit was accepted")
-        } catch {}
+    func testAnUpdateWaitsUntilF13IsNotInUse() {
+        let model = model(FakeKeyboard())
+        XCTAssertTrue(model.isUnused)
+        model.opened()
+        XCTAssertFalse(model.isUnused)
+        XCTAssertFalse(model.isUnused(at: .now + .seconds(290)))
+        XCTAssertTrue(model.isUnused(at: .now + .seconds(310)), "an open window that nobody touches")
+        model.choose(.f18)
+        XCTAssertFalse(model.isUnused(at: .now + .seconds(310)), "still waits for a key")
+        model.closed()
+        XCTAssertTrue(model.isUnused)
     }
 
-    func testASwappedUpdateIsNoticedAtTheSecondCheck() throws {
-        let app = FileManager.default.temporaryDirectory.appending(path: "F13Tests-" + UUID().uuidString + ".app")
-        let contents = app.appending(path: "Contents")
-        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: app) }
-        for version in ["2.0", "1.0"] {
-            let info: NSDictionary = ["CFBundleIdentifier": "test", "CFBundleShortVersionString": version]
-            try info.write(to: contents.appending(path: "Info.plist"))
-            XCTAssertEqual(Updater.identity(of: app).id, "test")
-            XCTAssertEqual(Updater.identity(of: app).version, Version(version))
+    func testAnUpdateSignedBySomeoneElseIsRejected() async {
+        let updater = Updater(repository: "example/example", team: "ABCDE12345")
+        for path in ["/System/Applications/Calculator.app", "/nowhere/F13.app"] {
+            do {
+                try await updater.verify(URL(filePath: path), version: Version("1")!)
+                XCTFail("\(path) was accepted")
+            } catch {}
         }
     }
+}
 
-    func testAnUpdateSignedBySomeoneElseIsRejected() {
-        let updater = Updater(repository: "example/example", team: "ABCDE12345")
-        XCTAssertThrowsError(try updater.verify(URL(filePath: "/System/Applications/Calculator.app"), version: Version("1")!))
-        XCTAssertThrowsError(try updater.verify(URL(filePath: "/nowhere/F13.app"), version: Version("1")!))
+final class ReleaseTests: XCTestCase {
+    private func release(tag: String = "v0.2.0", name: String = "F13.zip", size: Int = 900_000,
+                         url: String = "https://github.com/a/b/F13.zip") throws -> Release {
+        try Release(json: Data(#"{"tag_name":"\#(tag)","assets":[{"name":"\#(name)","size":\#(size),"browser_download_url":"\#(url)"}]}"#.utf8))
+    }
+
+    func testReadsARelease() throws {
+        let good = try release()
+        XCTAssertEqual(good.version, Version("0.2.0"))
+        XCTAssertEqual(good.size, 900_000)
+    }
+
+    func testRefusesWhatIsNotF13() {
+        XCTAssertThrowsError(try release(tag: "latest"))
+        XCTAssertThrowsError(try release(name: "Other.zip"))
+        XCTAssertThrowsError(try release(url: "http://github.com/a/b/F13.zip"))
+        XCTAssertThrowsError(try release(size: 0))
+        XCTAssertThrowsError(try release(size: Release.maxSize + 1))
+        XCTAssertThrowsError(try Release(json: Data("<html>".utf8)))
+    }
+
+    func testStopsReadingAnAnswerThatIsTooLong() async throws {
+        let exact = AsyncStream<UInt8> { for byte in 1...3 { $0.yield(UInt8(byte)) }; $0.finish() }
+        let data = try await Data(exact, limit: 3)
+        XCTAssertEqual(data, Data([1, 2, 3]))
+
+        // Without the limit, this would never end.
+        let endless = AsyncStream<UInt8> { 0 }
+        do {
+            _ = try await Data(endless, limit: 3)
+            XCTFail("It must stop")
+        } catch is UpdateError {}
+    }
+
+    func testReadsTheVersionFromTheDiskEveryTime() throws {
+        let app = FileManager.default.temporaryDirectory.appending(path: "F13Tests-\(UUID().uuidString).app")
+        defer { try? FileManager.default.removeItem(at: app) }
+        try FileManager.default.createDirectory(at: app.appending(path: "Contents"), withIntermediateDirectories: true)
+        XCTAssertNil(Release.version(of: app))
+        for version in ["0.2.0", "0.1.0"] {
+            let info = try PropertyListSerialization.data(fromPropertyList: ["CFBundleShortVersionString": version], format: .xml, options: 0)
+            try info.write(to: app.appending(path: "Contents/Info.plist"))
+            XCTAssertEqual(Release.version(of: app), Version(version))
+        }
     }
 }
