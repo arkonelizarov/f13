@@ -22,7 +22,7 @@ You never use some of your keys, like Caps Lock. F13 is a free, open-source Mac 
 - **It stays.** After restarts, sleep and on every keyboard you connect. For that, F13 opens when you log in.
 - **Auto-update.** Once an hour F13 asks GitHub for a new version. It sends nothing about you.
 
-That's all. One small window in the menu bar, and you can switch off both auto-launch and auto-update. No permissions, and nothing you type in other apps is read.
+That's all. One small window in the menu bar, and you can switch off auto-launch. No permissions, and nothing you type in other apps is read.
 
 ## Get started
 
@@ -51,7 +51,7 @@ Caps Lock, right ⌘, ⌥, ⇧ and ⌃, Home, End, Page Up, Page Down, forward d
 Nothing. There is no trial, no subscription and no account.
 
 **Does it work without the internet?**
-Yes. F13 goes online only to ask GitHub for new versions, and you can turn that off.
+Yes. F13 goes online only to check GitHub for updates.
 
 **Does it see what I type?**
 No. It notices a key only in its own window, while you choose one. macOS does the swap itself, so F13 needs no special permission.
