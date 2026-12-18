@@ -26,7 +26,7 @@ What F13 promises, in detail. The short version: [SECURITY-STANDARD-SUMMARY.md](
 ### Input
 
 - 3.1. macOS reassigns the keys. Your key presses do not pass through F13.
-- 3.2. F13 sees a key press only in its own window and only while it waits for your choice. It stops as soon as you choose, cancel or close the window.
+- 3.2. F13 sees a key press only in its own window and only while it waits for your choice. It stops as soon as you let go of the key you chose, cancel or close the window.
 - 3.3. There is no `CGEventTap` and no global monitor.
 - 3.4. Only the number of the chosen key is remembered.
 

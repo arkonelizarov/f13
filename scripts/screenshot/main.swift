@@ -32,9 +32,11 @@ MainActor.assumeIsolated {
 
     @MainActor func panel(_ name: String, dark: Bool = false, keys: [(UInt16, FunctionKey)] = [(57, .f13), (54, .f16)], hovered: FooterButton? = nil, _ act: (AppModel, FakeKeyboard) -> Void = { _, _ in }) {
         NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        let suite = "F13Screenshot-" + UUID().uuidString
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        // A path as the name keeps the settings there and not in the user's own Preferences folder.
+        let settings = FileManager.default.temporaryDirectory.appending(path: "F13Screenshot-" + UUID().uuidString)
+        try! FileManager.default.createDirectory(at: settings, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: settings) }
+        let defaults = UserDefaults(suiteName: settings.appending(path: "settings").path)!
         let keyboard = FakeKeyboard()
         keyboard.mapping = keys.map { KeyMapping(source: SourceKey(keyCode: $0.0)!.usage, target: $0.1.usage) }
         let model = AppModel(defaults: defaults, system: KeyboardSystem { [keyboard] })
