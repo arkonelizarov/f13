@@ -56,7 +56,11 @@ final class Updater {
                 try verify(app, version: release.version)
                 // Never while the window is open, and not if auto-update was turned off meanwhile.
                 while isEnabled(), !canRestart() { try await Task.sleep(for: .seconds(5)) }
-                if isEnabled() { try install(app) }
+                if isEnabled() {
+                    // Checked again, because the download may have been lying there for a while.
+                    try verify(app, version: release.version)
+                    try install(app)
+                }
                 failed = nil
                 onNote(nil)
                 return
@@ -93,11 +97,16 @@ final class Updater {
     }
 
     private func download(_ release: Release) async throws -> URL {
-        let (file, response) = try await URLSession.shared.download(from: release.zip)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw UpdateError("The download failed.") }
         let folder = FileManager.default.temporaryDirectory.appending(path: "F13-update-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let app = folder.appending(path: "F13.app")
+        let file = folder.appending(path: "F13.zip")
+        do {
+            try await Self.save(release.zip, to: file, limit: 50_000_000)
+        } catch {
+            try? FileManager.default.removeItem(at: folder)
+            throw error
+        }
         // Away from the main thread, so the window keeps working meanwhile.
         let status = try await Task.detached {
             defer { try? FileManager.default.removeItem(at: file) }
@@ -113,6 +122,27 @@ final class Updater {
             throw UpdateError("The download is not a F13 app.")
         }
         return app
+    }
+
+    /// Downloads a file, but never more than `limit` bytes, whatever size the server names.
+    nonisolated static func save(_ url: URL, to file: URL, limit: Int) async throws {
+        let (bytes, response) = try await URLSession.shared.bytes(from: url)
+        if let status = (response as? HTTPURLResponse)?.statusCode, status != 200 { throw UpdateError("The download failed.") }
+        guard response.expectedContentLength <= Int64(limit) else { throw UpdateError("The download is too large.") }
+        try Data().write(to: file)
+        let output = try FileHandle(forWritingTo: file)
+        defer { try? output.close() }
+        var buffer = Data(), total = 0
+        for try await byte in bytes {
+            buffer.append(byte)
+            total += 1
+            guard total <= limit else { throw UpdateError("The download is too large.") }
+            if buffer.count == 65_536 {
+                try output.write(contentsOf: buffer)
+                buffer.removeAll(keepingCapacity: true)
+            }
+        }
+        try output.write(contentsOf: buffer)
     }
 
     /// Same identifier, same team, Developer ID, notarized, every nested part intact, and the version

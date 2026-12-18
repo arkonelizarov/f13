@@ -335,6 +335,21 @@ final class AppModelTests: KeyTestCase {
         model.cancel()
     }
 
+    func testADownloadStopsAtItsLimit() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "F13Tests-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let source = folder.appending(path: "source"), copy = folder.appending(path: "copy")
+        let content = Data((0..<200_000).map { UInt8(truncatingIfNeeded: $0) })
+        try content.write(to: source)
+        try await Updater.save(source, to: copy, limit: content.count)
+        XCTAssertEqual(try Data(contentsOf: copy), content)
+        do {
+            try await Updater.save(source, to: copy, limit: content.count - 1)
+            XCTFail("A file over the limit was accepted")
+        } catch {}
+    }
+
     func testAnUpdateSignedBySomeoneElseIsRejected() {
         let updater = Updater(repository: "example/example", team: "ABCDE12345")
         XCTAssertThrowsError(try updater.verify(URL(filePath: "/System/Applications/Calculator.app"), version: Version("1")!))
