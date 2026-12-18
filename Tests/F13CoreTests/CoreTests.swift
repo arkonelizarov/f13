@@ -471,11 +471,7 @@ final class MoveTests: KeyTestCase {
     private var old = ""
     override func setUp() async throws {
         try await super.setUp()
-        old = "F13Tests-old-" + UUID().uuidString
-    }
-    override func tearDown() async throws {
-        defaults.removePersistentDomain(forName: old)
-        try await super.tearDown()
+        old = folder.appending(path: "old").path
     }
 
     func testKeysAreRecognisedAsOwnAndNeverStopWorking() {
