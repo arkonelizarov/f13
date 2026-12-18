@@ -6,7 +6,7 @@
 
 **Turns the keys you never use into keys you can. For the Mac.**
 
-You never use some of your keys, like Caps Lock. F13 is a free, open-source Mac app that lets you use them for whatever you want: a shortcut that opens an app, mutes you in a call, or starts dictation.
+F13 is a free, open-source Mac app that reassigns keys you never use, like Caps Lock or right ⌘, so you can use them as shortcuts.
 
 ### [Download for Mac](https://github.com/arkonelizarov/f13/releases/latest/download/F13.zip)
 
@@ -16,8 +16,8 @@ You never use some of your keys, like Caps Lock. F13 is a free, open-source Mac 
 
 ## What it does
 
-- **Your spare keys become shortcuts.** F13 turns them into F13 to F20, eight extra keys that macOS knows and few apps use.
-- **One click, one press.** Click F13, press Caps Lock. Now Caps Lock is a shortcut for anything you like, in any app that lets you choose one.
+- **Reassigns keys.** Click F13, press Caps Lock. Caps Lock now works as F13, and you can use it as a shortcut in any app.
+- **Up to eight keys.** F13 to F20: macOS knows them, but your keyboard most likely doesn't have them.
 - **Easy to undo.** The cross gives a key its normal job back.
 - **It stays.** After restarts, sleep and on every keyboard you connect. For that, F13 opens when you log in.
 - **Auto-update.** Once an hour F13 asks GitHub for a new version. It sends nothing about you.
@@ -42,7 +42,7 @@ F13 needs a Mac with Apple silicon and macOS 14 or later.
 ## Questions
 
 **What are F13 to F20 good for?**
-Shortcuts of your own. Few apps use these keys, so they rarely clash with anything: open an app, mute yourself in a call, or start dictation, for example in [Parrot](https://superdone.co/parrot).
+Shortcuts of your own. Few apps use these keys, so they rarely clash with anything. For example, Caps Lock can be your shortcut in [Parrot](https://superdone.co/parrot).
 
 **Which keys can I give away?**
 Caps Lock, right ⌘, ⌥, ⇧ and ⌃, Home, End, Page Up, Page Down, forward delete, and a few more found on large keyboards. Letters, digits and the other keys you type with stay as they are.
