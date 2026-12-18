@@ -350,6 +350,19 @@ final class AppModelTests: KeyTestCase {
         } catch {}
     }
 
+    func testASwappedUpdateIsNoticedAtTheSecondCheck() throws {
+        let app = FileManager.default.temporaryDirectory.appending(path: "F13Tests-" + UUID().uuidString + ".app")
+        let contents = app.appending(path: "Contents")
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: app) }
+        for version in ["2.0", "1.0"] {
+            let info: NSDictionary = ["CFBundleIdentifier": "test", "CFBundleShortVersionString": version]
+            try info.write(to: contents.appending(path: "Info.plist"))
+            XCTAssertEqual(Updater.identity(of: app).id, "test")
+            XCTAssertEqual(Updater.identity(of: app).version, Version(version))
+        }
+    }
+
     func testAnUpdateSignedBySomeoneElseIsRejected() {
         let updater = Updater(repository: "example/example", team: "ABCDE12345")
         XCTAssertThrowsError(try updater.verify(URL(filePath: "/System/Applications/Calculator.app"), version: Version("1")!))

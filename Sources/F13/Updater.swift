@@ -160,11 +160,16 @@ final class Updater {
         guard SecStaticCodeCheckValidity(code, flags, requirement) == errSecSuccess else {
             throw UpdateError("The download is not signed by F13's developer.")
         }
-        let info = Bundle(url: app)?.infoDictionary
-        guard info?["CFBundleIdentifier"] as? String == bundleID,
-              Version(info?["CFBundleShortVersionString"] as? String ?? "") == version else {
+        let found = Self.identity(of: app)
+        guard found.id == bundleID, found.version == version else {
             throw UpdateError("The download is not the expected version.")
         }
+    }
+
+    /// Read from disk every time. `Bundle` would repeat its first answer for the same path.
+    static func identity(of app: URL) -> (id: String?, version: Version?) {
+        let info = try? NSDictionary(contentsOf: app.appending(path: "Contents/Info.plist"), error: ())
+        return (info?["CFBundleIdentifier"] as? String, (info?["CFBundleShortVersionString"] as? String).flatMap { Version($0) })
     }
 
     /// Swaps the app in place and opens the new copy.
