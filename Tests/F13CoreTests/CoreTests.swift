@@ -1,3 +1,4 @@
+import ServiceManagement
 import XCTest
 @testable import F13Core
 
@@ -345,6 +346,38 @@ final class AppModelTests: KeyTestCase {
         model.choose(.f18)
         XCTAssertEqual(model.message, "First reset Caps Lock in Settings → Modifier Keys.")
         model.cancel()
+    }
+
+    func testAutoLaunchShowsWhatMacOSSays() {
+        struct Refused: Error {}
+        var status = SMAppService.Status.notRegistered, refuses = false
+        let item = LoginItem(status: { status }, register: { if refuses { throw Refused() }; status = .enabled },
+                             unregister: { if refuses { throw Refused() }; status = .notRegistered })
+        let model = AppModel(defaults: defaults, system: system([]), loginItem: item)
+        model.setAutoLaunch(true)
+        XCTAssertTrue(model.autoLaunch)
+        XCTAssertNil(model.message)
+
+        // Turned off in System Settings: only the user can allow it again, there.
+        (status, refuses) = (.requiresApproval, true)
+        model.opened()
+        XCTAssertFalse(model.autoLaunch)
+        XCTAssertNil(model.message)
+        model.setAutoLaunch(true)
+        XCTAssertFalse(model.autoLaunch)
+        XCTAssertEqual(model.message, "Allow F13 in System Settings → General → Login Items.")
+        model.closed()
+        XCTAssertNil(model.message)
+
+        status = .enabled
+        model.opened()
+        model.setAutoLaunch(false)
+        XCTAssertTrue(model.autoLaunch)
+        XCTAssertEqual(model.message, "Could not change Auto-launch.")
+        refuses = false
+        model.setAutoLaunch(false)
+        XCTAssertFalse(model.autoLaunch)
+        XCTAssertNil(model.message)
     }
 
     func testAnUpdateWaitsUntilF13IsNotInUse() {

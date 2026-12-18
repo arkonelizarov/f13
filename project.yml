@@ -44,6 +44,7 @@ targets:
       - Sources/F13/AppModel.swift
       - Sources/F13/KeyCapture.swift
       - Sources/F13/KeyboardWatcher.swift
+      - Sources/F13/LoginItem.swift
       - Sources/F13/Updater.swift
     dependencies: [{ target: F13Core }]
     settings: { base: { GENERATE_INFOPLIST_FILE: YES, CODE_SIGN_STYLE: Manual, CODE_SIGN_IDENTITY: "-", DEVELOPMENT_TEAM: "" } }

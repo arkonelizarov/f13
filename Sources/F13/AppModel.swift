@@ -1,6 +1,5 @@
 import AppKit
 import F13Core
-import ServiceManagement
 
 @MainActor
 final class AppModel: ObservableObject {
@@ -23,8 +22,11 @@ final class AppModel: ObservableObject {
     @Published var updateNote: String?
 
     private static let refused = "macOS refused the change. Please try again."
+    static let allowLogin = "Allow F13 in System Settings → General → Login Items."
+    static let loginRefused = "Could not change Auto-launch."
     private let defaults: UserDefaults
     private let system: KeyboardSystem
+    private let loginItem: LoginItem
     private let remapper: Remapper
     private let updater: Updater
     private let capture = KeyCapture()
@@ -36,10 +38,11 @@ final class AppModel: ObservableObject {
     var isUnused: Bool { isUnused(at: .now) }
     func isUnused(at now: ContinuousClock.Instant) -> Bool { waiting == nil && (!isOpen || now - lastUsed > .seconds(300)) }
 
-    init(defaults: UserDefaults = .standard, system: KeyboardSystem = .mac) {
+    init(defaults: UserDefaults = .standard, system: KeyboardSystem = .mac, loginItem: LoginItem = .mac) {
         func info(_ key: String) -> String { Bundle.main.object(forInfoDictionaryKey: key) as? String ?? "" }
         self.defaults = defaults
         self.system = system
+        self.loginItem = loginItem
         remapper = Remapper(defaults: defaults, system: system)
         autoUpdate = defaults.object(forKey: "autoUpdate") as? Bool ?? true
         updater = Updater(repository: info("F13UpdateRepository"), team: info("F13Team"))
@@ -49,9 +52,9 @@ final class AppModel: ObservableObject {
     func start() {
         if !defaults.bool(forKey: "started") {
             defaults.set(true, forKey: "started")
-            try? SMAppService.mainApp.register()
+            setAutoLaunch(true)
         }
-        autoLaunch = SMAppService.mainApp.status == .enabled
+        autoLaunch = loginItem.status() == .enabled
         refresh()
         watcher = KeyboardWatcher { [weak self] in self?.refresh(after: [1, 4]) }
         // Another tool may set its own keys at login, a little after F13.
@@ -69,13 +72,15 @@ final class AppModel: ObservableObject {
         guard !isOpen else { return }
         isOpen = true
         lastUsed = .now
-        autoLaunch = SMAppService.mainApp.status == .enabled
+        autoLaunch = loginItem.status() == .enabled
         refresh()
     }
 
     func closed() {
         isOpen = false
         cancel()
+        // Read by now. The next click on the icon says it again if it is still true.
+        if loginMessage { message = nil }
     }
 
     /// Puts the keys in place wherever they are missing.
@@ -151,17 +156,21 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// The switch shows what macOS says, because the user can also change it in System Settings.
+    /// The icon shows what macOS says, because the user can also change it in System Settings.
     func setAutoLaunch(_ isOn: Bool) {
         lastUsed = .now
-        let item = SMAppService.mainApp
+        if loginMessage { message = nil }
         do {
-            if isOn { try item.register() } else { try item.unregister() }
+            if isOn { try loginItem.register() } else { try loginItem.unregister() }
         } catch {
             NSLog("F13 login item: %@", error.localizedDescription)
         }
-        autoLaunch = item.status == .enabled
+        let status = loginItem.status()
+        autoLaunch = status == .enabled
+        guard autoLaunch != isOn else { return }
         // Once turned off in System Settings, it can only be allowed again there.
-        if isOn, item.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+        message = isOn && status == .requiresApproval ? Self.allowLogin : Self.loginRefused
     }
+
+    private var loginMessage: Bool { message == Self.allowLogin || message == Self.loginRefused }
 }
