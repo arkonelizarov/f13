@@ -5,26 +5,34 @@ private let caps = SourceKey.capsLock
 private let rightCommand: UInt64 = 0x7_0000_00E7
 private let rightOption: UInt64 = 0x7_0000_00E6
 private let escape: UInt64 = 0x7_0000_0029
+private let letterA: UInt64 = 0x7_0000_0004
+private let letterB: UInt64 = 0x7_0000_0005
 
 private func map(_ source: UInt64, _ target: UInt64) -> KeyMapping { KeyMapping(source: source, target: target) }
 private func map(_ source: UInt64, _ key: FunctionKey) -> KeyMapping { map(source, key.usage) }
 
 private final class FakeKeyboard: Keyboard {
+    let id: String
     var mapping: [KeyMapping]
     var writes = 0
     var refuses = false
-    init(_ mapping: [KeyMapping] = []) { self.mapping = mapping }
-    func write(_ mapping: [KeyMapping]) -> Bool {
+    init(_ mapping: [KeyMapping] = [], id: String = "one") {
+        self.mapping = mapping
+        self.id = id
+    }
+    /// Like macOS: a mapping that holds a letter is ignored without a word.
+    func write(_ mapping: [KeyMapping]) {
         writes += 1
-        if !refuses { self.mapping = mapping }
-        return !refuses
+        if !refuses, !mapping.contains(where: { (0x7_0000_0004...0x7_0000_0027).contains($0.source) }) { self.mapping = mapping }
     }
 }
 
 @MainActor
-final class CoreTests: XCTestCase {
+class KeyTestCase: XCTestCase {
+    fileprivate var defaults: UserDefaults!
+    fileprivate var shared: [KeyMapping] = []
+    fileprivate var capsLockTurnedOff = 0
     private var suite = ""
-    private var defaults: UserDefaults!
 
     override func setUp() async throws {
         suite = "F13Tests-" + UUID().uuidString
@@ -32,8 +40,15 @@ final class CoreTests: XCTestCase {
     }
     override func tearDown() async throws { defaults.removePersistentDomain(forName: suite) }
 
-    private func remapper(_ keyboards: FakeKeyboard...) -> Remapper { Remapper(defaults: defaults) { keyboards } }
+    fileprivate func system(_ keyboards: [FakeKeyboard], changedInSettings: [UInt64] = []) -> KeyboardSystem {
+        KeyboardSystem(keyboards: { keyboards }, shared: { [unowned self] in MainActor.assumeIsolated { shared } },
+                       changedInSettings: { changedInSettings },
+                       turnOffCapsLock: { [unowned self] in MainActor.assumeIsolated { capsLockTurnedOff += 1 } })
+    }
+    fileprivate func remapper(_ keyboards: FakeKeyboard...) -> Remapper { Remapper(defaults: defaults, system: system(keyboards)) }
+}
 
+final class CoreTests: KeyTestCase {
     func testKeyCodesMatchTheUSBTable() {
         XCTAssertEqual(FunctionKey.allCases.map(\.usage), (0x68...0x6F).map { 0x7_0000_0000 + $0 })
         XCTAssertEqual(FunctionKey(usage: 0x7_0000_006D), .f18)
@@ -44,122 +59,285 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(SourceKey(keyCode: 55), "left Command is needed")
     }
 
+    func testKeysThatWouldBreakTheWholeMappingAreNotOffered() {
+        // Number pad: 0-9 and . = / * - +
+        for code: UInt16 in [82, 83, 84, 85, 86, 87, 88, 89, 91, 92, 65, 81, 75, 67, 78, 69] { XCTAssertNil(SourceKey(keyCode: code)) }
+    }
+
     func testAssignAndRelease() {
         let keyboard = FakeKeyboard()
         let remapper = remapper(keyboard)
         XCTAssertTrue(remapper.assign(caps, to: .f18))
         XCTAssertEqual(keyboard.mapping, [map(caps, .f18)])
-        XCTAssertEqual(remapper.assignments.sources(of: .f18), [caps])
+        XCTAssertEqual(remapper.inUse, [.f18: [caps]])
         XCTAssertTrue(remapper.release(.f18))
         XCTAssertEqual(keyboard.mapping, [])
+        XCTAssertEqual(remapper.inUse, [:])
     }
 
     func testOtherToolsEntriesStay() {
         let keyboard = FakeKeyboard([map(rightOption, escape)])
         let remapper = remapper(keyboard)
-        remapper.assign(caps, to: .f18)
+        _ = remapper.assign(caps, to: .f18)
         XCTAssertEqual(Set(keyboard.mapping), [map(rightOption, escape), map(caps, .f18)])
-        remapper.release(.f18)
+        _ = remapper.release(.f18)
         XCTAssertEqual(keyboard.mapping, [map(rightOption, escape)])
     }
 
-    func testAnExistingFunctionKeyIsTakenOverWithoutWriting() {
-        let keyboard = FakeKeyboard([map(caps, .f18)])
-        let remapper = remapper(keyboard)
+    func testAKeySetForAllKeyboardsIsTakenOver() {
+        shared = [map(caps, .f18)]
+        let old = FakeKeyboard(shared), new = FakeKeyboard(id: "two")
+        let remapper = remapper(old, new)
         remapper.apply()
-        XCTAssertEqual(remapper.assignments.sources(of: .f18), [caps])
-        XCTAssertEqual(keyboard.writes, 0)
+        XCTAssertEqual(remapper.inUse, [.f18: [caps]])
+        XCTAssertEqual(old.writes, 0)
+        XCTAssertEqual(new.mapping, [map(caps, .f18)])
+    }
+
+    func testAKeySetOnOneKeyboardIsShownButDoesNotSpread() {
+        let one = FakeKeyboard([map(rightCommand, .f18)]), two = FakeKeyboard(id: "two")
+        let remapper = remapper(one, two)
+        remapper.apply()
+        XCTAssertEqual(remapper.inUse, [.f18: [rightCommand]])
+        XCTAssertEqual(two.mapping, [])
+        remapper.pause()
+        XCTAssertEqual(remapper.inUse, [.f18: [rightCommand]])
+        remapper.resume()
+        XCTAssertEqual(one.mapping, [map(rightCommand, .f18)])
+        XCTAssertTrue(remapper.release(.f18))
+        XCTAssertEqual(one.mapping, [])
     }
 
     func testReleaseHoldsWhenALoginScriptMapsTheKeyAgain() {
-        let keyboard = FakeKeyboard([map(caps, .f18)])
+        shared = [map(caps, .f18)]
+        let keyboard = FakeKeyboard(shared)
         let first = remapper(keyboard)
         first.apply()
-        first.release(.f18)
-        keyboard.mapping = [map(caps, .f18)]
+        _ = first.release(.f18)
+        keyboard.mapping = shared
         let second = remapper(keyboard)
         second.apply()
         XCTAssertEqual(keyboard.mapping, [])
-        XCTAssertEqual(second.assignments.sources(of: .f18), [])
+        XCTAssertEqual(second.inUse, [:])
     }
 
     func testALoginScriptThatReplacesTheWholeMappingIsMerged() {
         let keyboard = FakeKeyboard()
         let remapper = remapper(keyboard)
-        remapper.assign(caps, to: .f19)
-        remapper.assign(rightCommand, to: .f13)
-        keyboard.mapping = [map(caps, .f18)]
+        _ = remapper.assign(caps, to: .f19)
+        _ = remapper.assign(rightCommand, to: .f13)
+        shared = [map(caps, .f18)]
+        keyboard.mapping = shared
         remapper.apply()
         XCTAssertEqual(Set(keyboard.mapping), [map(caps, .f19), map(rightCommand, .f13)])
     }
 
-    func testEarlierJobComesBack() {
+    func testEarlierJobComesBackAlsoWhenReplacedThroughTheWindow() {
         let keyboard = FakeKeyboard([map(caps, escape)])
         let remapper = remapper(keyboard)
-        remapper.assign(caps, to: .f18)
-        remapper.assign(caps, to: .f19)
-        XCTAssertEqual(keyboard.mapping, [map(caps, .f19)])
-        remapper.release(.f19)
-        XCTAssertEqual(keyboard.mapping, [map(caps, escape)])
+        for key in [FunctionKey.f18, .f19] {
+            remapper.pause()
+            XCTAssertEqual(keyboard.mapping, [], "Caps Lock acts as itself, so it can be pressed")
+            XCTAssertTrue(remapper.assign(caps, to: key))
+            XCTAssertEqual(keyboard.mapping, [map(caps, key)])
+        }
+        remapper.pause()
+        _ = remapper.assign(rightCommand, to: .f19)
+        XCTAssertEqual(Set(keyboard.mapping), [map(caps, escape), map(rightCommand, .f19)])
     }
 
-    func testEarlierJobSurvivesReleaseAndRestart() {
-        let keyboard = FakeKeyboard([map(caps, escape)])
-        let first = remapper(keyboard)
-        first.assign(caps, to: .f18)
-        first.release(.f18)
-        keyboard.mapping = []
-        let second = remapper(keyboard)
-        second.assign(caps, to: .f18)
-        second.release(.f18)
-        XCTAssertEqual(keyboard.mapping, [map(caps, escape)])
+    func testEarlierJobStaysOnItsKeyboard() {
+        let one = FakeKeyboard([map(caps, escape)]), two = FakeKeyboard(id: "two")
+        let remapper = remapper(one, two)
+        remapper.pause()
+        _ = remapper.assign(caps, to: .f18)
+        _ = remapper.release(.f18)
+        XCTAssertEqual(one.mapping, [map(caps, escape)])
+        XCTAssertEqual(two.mapping, [])
+    }
+
+    func testEarlierJobIsForgottenWithItsKeyboard() {
+        _ = remapper(FakeKeyboard([map(caps, escape)])).assign(caps, to: .f18)
+        let afterRestart = FakeKeyboard(id: "restarted")
+        let second = remapper(afterRestart)
+        second.apply()
+        XCTAssertEqual(afterRestart.mapping, [map(caps, .f18)])
+        _ = second.release(.f18)
+        XCTAssertEqual(afterRestart.mapping, [])
     }
 
     func testANewKeyReplacesTheOldOne() {
         let keyboard = FakeKeyboard()
         let remapper = remapper(keyboard)
-        remapper.assign(caps, to: .f18)
-        remapper.assign(rightCommand, to: .f18)
+        _ = remapper.assign(caps, to: .f18)
+        _ = remapper.assign(rightCommand, to: .f18)
         XCTAssertEqual(keyboard.mapping, [map(rightCommand, .f18)])
-        XCTAssertEqual(remapper.assignments.sources(of: .f18), [rightCommand])
+        XCTAssertEqual(remapper.inUse, [.f18: [rightCommand]])
     }
 
     func testComesBackAfterRestartAndOnANewKeyboard() {
-        remapper(FakeKeyboard()).assign(caps, to: .f18)
-        let old = FakeKeyboard(), new = FakeKeyboard([map(rightOption, escape)])
+        _ = remapper(FakeKeyboard()).assign(caps, to: .f18)
+        let old = FakeKeyboard(id: "two"), new = FakeKeyboard([map(rightOption, escape)], id: "three")
         remapper(old, new).apply()
         XCTAssertEqual(old.mapping, [map(caps, .f18)])
         XCTAssertEqual(Set(new.mapping), [map(rightOption, escape), map(caps, .f18)])
     }
 
-    func testPauseLetsKeysActAsThemselvesAndResumeRestores() {
-        let keyboard = FakeKeyboard([map(caps, .f18), map(rightOption, escape)])
+    func testPauseLastsUntilResume() {
+        let keyboard = FakeKeyboard([map(caps, escape), map(escape, caps)])
         let remapper = remapper(keyboard)
+        _ = remapper.assign(rightCommand, to: .f13)
         remapper.pause()
-        XCTAssertEqual(keyboard.mapping, [map(rightOption, escape)])
+        XCTAssertEqual(keyboard.mapping, [map(escape, caps)], "only keys F13 offers are set aside")
         remapper.apply()
-        XCTAssertEqual(keyboard.mapping, [map(rightOption, escape)], "stays paused")
+        XCTAssertEqual(keyboard.mapping, [map(escape, caps)], "stays paused")
         remapper.resume()
-        XCTAssertEqual(Set(keyboard.mapping), [map(caps, .f18), map(rightOption, escape)])
+        XCTAssertEqual(Set(keyboard.mapping), [map(caps, escape), map(escape, caps), map(rightCommand, .f13)])
     }
 
     func testACrashWhilePausedLosesNothing() {
-        let keyboard = FakeKeyboard([map(caps, .f18)])
-        remapper(keyboard).pause()
+        let keyboard = FakeKeyboard([map(caps, escape)])
+        let first = remapper(keyboard)
+        _ = first.assign(rightCommand, to: .f13)
+        first.pause()
         XCTAssertEqual(keyboard.mapping, [])
         remapper(keyboard).apply()
-        XCTAssertEqual(keyboard.mapping, [map(caps, .f18)])
+        XCTAssertEqual(Set(keyboard.mapping), [map(caps, escape), map(rightCommand, .f13)])
     }
 
-    func testARefusedChangeIsReported() {
+    func testARefusedChangeLeavesEverythingAsItWas() {
         let keyboard = FakeKeyboard()
+        let remapper = remapper(keyboard)
+        _ = remapper.assign(caps, to: .f18)
         keyboard.refuses = true
-        XCTAssertFalse(remapper(keyboard).assign(caps, to: .f18))
+        XCTAssertFalse(remapper.assign(rightCommand, to: .f18))
+        XCTAssertEqual(remapper.inUse, [.f18: [caps]])
+        XCTAssertFalse(remapper.release(.f18))
+        XCTAssertEqual(remapper.inUse, [.f18: [caps]])
+    }
+
+    func testAMappingMacOSIgnoresIsNoticed() {
+        let keyboard = FakeKeyboard([map(letterA, letterB)])
+        let remapper = remapper(keyboard)
+        XCTAssertFalse(remapper.assign(caps, to: .f18))
+        XCTAssertEqual(keyboard.mapping, [map(letterA, letterB)])
+        XCTAssertEqual(remapper.inUse, [:])
+    }
+
+    func testOneStubbornKeyboardDoesNotStopTheOthers() {
+        let stubborn = FakeKeyboard(), good = FakeKeyboard(id: "two")
+        stubborn.refuses = true
+        XCTAssertTrue(remapper(stubborn, good).assign(caps, to: .f18))
+        XCTAssertEqual(good.mapping, [map(caps, .f18)])
+    }
+
+    func testCapsLockIsTurnedOffWheneverItIsMapped() {
+        let remapper = remapper(FakeKeyboard())
+        _ = remapper.assign(rightCommand, to: .f13)
+        XCTAssertEqual(capsLockTurnedOff, 0)
+        _ = remapper.assign(caps, to: .f18)
+        XCTAssertEqual(capsLockTurnedOff, 1)
+        remapper.pause()
+        remapper.resume()
+        XCTAssertEqual(capsLockTurnedOff, 2)
     }
 
     func testVersions() {
         XCTAssertLessThan(Version("0.1.9")!, Version("v0.1.10")!)
         XCTAssertEqual(Version("1.0"), Version("1"))
         XCTAssertNil(Version("beta"))
+    }
+}
+
+/// What happens in the window, without a window.
+final class AppModelTests: KeyTestCase {
+    private func model(_ keyboard: FakeKeyboard, changedInSettings: [UInt64] = []) -> AppModel {
+        AppModel(defaults: defaults, system: system([keyboard], changedInSettings: changedInSettings))
+    }
+    private func settle(_ model: AppModel) async {
+        for _ in 0..<100 where model.waiting != nil { try? await Task.sleep(for: .milliseconds(20)) }
+    }
+
+    func testClickThenPress() async {
+        let keyboard = FakeKeyboard()
+        let model = model(keyboard)
+        model.choose(.f18)
+        XCTAssertEqual(model.waiting, .f18)
+        model.pressed(57)
+        await settle(model)
+        XCTAssertNil(model.waiting)
+        XCTAssertEqual(keyboard.mapping, [map(caps, .f18)])
+        XCTAssertEqual(model.inUse, [.f18: [caps]])
+    }
+
+    func testAWrongKeyKeepsWaiting() {
+        let model = model(FakeKeyboard())
+        model.choose(.f18)
+        model.pressed(0)
+        XCTAssertEqual(model.waiting, .f18)
+        XCTAssertNotNil(model.message)
+        model.cancel()
+        XCTAssertNil(model.message)
+    }
+
+    func testEscapeASecondClickAndClosingAllCancel() {
+        let keyboard = FakeKeyboard([map(caps, escape)])
+        let model = model(keyboard)
+        let ways: [() -> Void] = [{ model.pressed(53) }, { model.choose(.f18) }, { model.closed() }]
+        for cancel in ways {
+            model.choose(.f18)
+            XCTAssertEqual(keyboard.mapping, [])
+            cancel()
+            XCTAssertNil(model.waiting)
+            XCTAssertEqual(keyboard.mapping, [map(caps, escape)])
+        }
+    }
+
+    func testClosingWhileTheKeyIsStillDownChangesNothing() async {
+        let keyboard = FakeKeyboard()
+        let model = model(keyboard)
+        model.choose(.f18)
+        model.pressed(57)
+        model.closed()
+        try? await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(keyboard.mapping, [])
+        XCTAssertEqual(model.inUse, [:])
+    }
+
+    func testARefreshWhileWaitingDoesNotDisturb() {
+        let keyboard = FakeKeyboard([map(caps, escape)])
+        let model = model(keyboard)
+        model.choose(.f18)
+        model.refresh()
+        XCTAssertEqual(model.waiting, .f18)
+        XCTAssertEqual(keyboard.mapping, [])
+        model.cancel()
+    }
+
+    func testARefusalIsShownUntilItWorks() {
+        let keyboard = FakeKeyboard([map(caps, .f18)])
+        let model = model(keyboard)
+        model.refresh()
+        keyboard.refuses = true
+        model.release(.f18)
+        XCTAssertNotNil(model.message)
+        XCTAssertEqual(model.inUse, [.f18: [caps]])
+        keyboard.refuses = false
+        model.release(.f18)
+        XCTAssertNil(model.message)
+        XCTAssertEqual(model.inUse, [:])
+    }
+
+    func testAKeyChangedInSystemSettingsIsNamed() {
+        let model = model(FakeKeyboard(), changedInSettings: [caps])
+        model.choose(.f18)
+        XCTAssertEqual(model.message, "First reset Caps Lock in Settings → Modifier Keys.")
+        model.cancel()
+    }
+
+    func testAnUpdateSignedBySomeoneElseIsRejected() {
+        let updater = Updater(repository: "example/example", team: "ABCDE12345")
+        XCTAssertThrowsError(try updater.verify(URL(filePath: "/System/Applications/Calculator.app"), version: Version("1")!))
+        XCTAssertThrowsError(try updater.verify(URL(filePath: "/nowhere/F13.app"), version: Version("1")!))
     }
 }

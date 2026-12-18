@@ -4,51 +4,50 @@ import ServiceManagement
 
 @MainActor
 final class AppModel: ObservableObject {
-    @Published private(set) var assignments: Assignments
+    /// The keys that act as each function key.
+    @Published private(set) var inUse: [FunctionKey: [UInt64]] = [:]
     /// The function key that waits for a key press.
     @Published private(set) var waiting: FunctionKey?
     @Published private(set) var message: String?
     /// Open F13 at login. Without it, macOS forgets the keys at restart.
-    @Published var autoLaunch: Bool {
-        didSet {
-            defaults.set(autoLaunch, forKey: "autoLaunch")
-            updateLoginItem()
-        }
-    }
+    @Published private(set) var autoLaunch = true
     /// Install new versions by itself. Turning it on checks at once.
     @Published var autoUpdate: Bool {
         didSet {
             defaults.set(autoUpdate, forKey: "autoUpdate")
-            if autoUpdate, !oldValue { Task { await updater.check() } }
+            if autoUpdate, !oldValue { Task { await updater.check(again: true) } }
         }
     }
     /// What the updater is doing right now, if anything.
     @Published private(set) var updateNote: String?
-    /// While the window is open, an update waits.
-    var isOpen = false
 
+    private static let refused = "macOS refused the change. Please try again."
     private let defaults: UserDefaults
+    private let system: KeyboardSystem
     private let remapper: Remapper
     private let updater: Updater
     private let capture = KeyCapture()
     private var watcher: KeyboardWatcher?
     private var taking: Task<Void, Never>?
+    /// While the window is open, an update waits.
+    private var isOpen = false
 
-    var inUse: Int { FunctionKey.allCases.filter { !assignments.sources(of: $0).isEmpty }.count }
-
-    init(defaults: UserDefaults = .standard, keyboards: @escaping () -> [any Keyboard] = { SystemKeyboard.connected() }) {
+    init(defaults: UserDefaults = .standard, system: KeyboardSystem = .mac) {
         func info(_ key: String) -> String { Bundle.main.object(forInfoDictionaryKey: key) as? String ?? "" }
         self.defaults = defaults
-        remapper = Remapper(defaults: defaults, keyboards: keyboards)
-        assignments = remapper.assignments
-        autoLaunch = defaults.object(forKey: "autoLaunch") as? Bool ?? true
+        self.system = system
+        remapper = Remapper(defaults: defaults, system: system)
         autoUpdate = defaults.object(forKey: "autoUpdate") as? Bool ?? true
         updater = Updater(repository: info("F13UpdateRepository"), team: info("F13Team"))
     }
 
-    /// Called once by the running app; drawing the window for a screenshot does without it.
+    /// Called once by the running app; tests and screenshots do without it.
     func start() {
-        updateLoginItem()
+        if !defaults.bool(forKey: "started") {
+            defaults.set(true, forKey: "started")
+            try? SMAppService.mainApp.register()
+        }
+        autoLaunch = SMAppService.mainApp.status == .enabled
         refresh()
         watcher = KeyboardWatcher { [weak self] in self?.refresh(after: [1, 4]) }
         // Another tool may set its own keys at login, a little after F13.
@@ -60,6 +59,18 @@ final class AppModel: ObservableObject {
         }
         updater.onNote = { [weak self] in self?.updateNote = $0 }
         updater.start(isEnabled: { [weak self] in self?.autoUpdate ?? false }, canRestart: { [weak self] in self?.isOpen == false })
+    }
+
+    func opened() {
+        guard !isOpen else { return }
+        isOpen = true
+        autoLaunch = SMAppService.mainApp.status == .enabled
+        refresh()
+    }
+
+    func closed() {
+        isOpen = false
+        cancel()
     }
 
     /// Puts the keys in place wherever they are missing.
@@ -81,10 +92,10 @@ final class AppModel: ObservableObject {
         guard waiting != key else { return cancel() }
         taking?.cancel()
         taking = nil
-        message = nil
         waiting = key
+        message = system.changedInSettings().first.map { "First reset \(SourceKey.name(of: $0)) in Settings → Modifier Keys." }
         remapper.pause()
-        assignments = remapper.assignments
+        inUse = remapper.inUse
         capture.start { [weak self] in self?.pressed($0) }
     }
 
@@ -92,7 +103,6 @@ final class AppModel: ObservableObject {
         guard waiting != nil else { return }
         taking?.cancel()
         stopWaiting()
-        message = nil
         report(remapper.resume())
     }
 
@@ -112,9 +122,7 @@ final class AppModel: ObservableObject {
             await KeyCapture.released(code)
             guard !Task.isCancelled else { return }
             stopWaiting()
-            message = nil
             report(remapper.assign(source.usage, to: key))
-            if source.usage == SourceKey.capsLock { turnOffCapsLock() }
         }
     }
 
@@ -122,12 +130,11 @@ final class AppModel: ObservableObject {
         capture.stop()
         taking = nil
         waiting = nil
+        message = nil
     }
 
-    private static let refused = "macOS refused the change. Please try again."
-
     private func report(_ succeeded: Bool) {
-        if assignments != remapper.assignments { assignments = remapper.assignments }
+        if inUse != remapper.inUse { inUse = remapper.inUse }
         if !succeeded {
             message = Self.refused
         } else if message == Self.refused {
@@ -135,15 +142,16 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func updateLoginItem() {
+    /// The switch shows what macOS says, because the user can also change it in System Settings.
+    func setAutoLaunch(_ isOn: Bool) {
+        let item = SMAppService.mainApp
         do {
-            if autoLaunch {
-                if SMAppService.mainApp.status != .enabled { try SMAppService.mainApp.register() }
-            } else if SMAppService.mainApp.status == .enabled {
-                try SMAppService.mainApp.unregister()
-            }
+            if isOn { try item.register() } else { try item.unregister() }
         } catch {
             NSLog("F13 login item: %@", error.localizedDescription)
         }
+        autoLaunch = item.status == .enabled
+        // Once turned off in System Settings, it can only be allowed again there.
+        if isOn, item.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
     }
 }

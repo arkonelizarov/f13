@@ -5,12 +5,10 @@ import F13Core
 import SwiftUI
 
 final class FakeKeyboard: Keyboard {
+    let id = "fake"
     var mapping: [KeyMapping] = []
     var refuses = false
-    func write(_ mapping: [KeyMapping]) -> Bool {
-        if !refuses { self.mapping = mapping }
-        return !refuses
-    }
+    func write(_ mapping: [KeyMapping]) { if !refuses { self.mapping = mapping } }
 }
 
 func picture(_ size: NSSize, _ draw: () -> Void) -> NSBitmapImageRep {
@@ -39,7 +37,7 @@ MainActor.assumeIsolated {
         defer { defaults.removePersistentDomain(forName: suite) }
         let keyboard = FakeKeyboard()
         keyboard.mapping = keys.map { KeyMapping(source: SourceKey(keyCode: $0.0)!.usage, target: $0.1.usage) }
-        let model = AppModel(defaults: defaults) { [keyboard] }
+        let model = AppModel(defaults: defaults, system: KeyboardSystem { [keyboard] })
         model.refresh()
         act(model, keyboard)
         let view = NSHostingView(rootView: PanelView(model: model))

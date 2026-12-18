@@ -19,9 +19,10 @@ Make Caps Lock an extra function key, and use it as a shortcut in any app.
 - **Eight extra keys.** F13 to F20: macOS knows them, but your keyboard most likely doesn't have them.
 - **One click, one press.** Click F18, press Caps Lock. Caps Lock is now F18 and no longer locks anything.
 - **Easy to undo.** The cross gives a key its normal job back.
-- **It stays.** After restarts, sleep and on every keyboard you connect.
+- **It stays.** After restarts, sleep and on every keyboard you connect. For that, F13 opens when you log in.
+- **Auto-update.** Once an hour F13 asks GitHub for a new version. It sends nothing about you.
 
-That's all. One small window in the menu bar. No permissions, and nothing you type is read.
+That's all. One small window in the menu bar, and you can switch off both auto-launch and auto-update. No permissions, and nothing you type in other apps is read.
 
 ## Get started
 
@@ -33,8 +34,8 @@ That's all. One small window in the menu bar. No permissions, and nothing you ty
 
 - Good keys to give away: Caps Lock, right ⌘ and right ⌥.
 - F14 and F15 may also change the screen brightness.
-- Key mappings from other tools are kept.
-- If you quit F13, your keys stay as they are until the next restart. To remove F13, click the crosses first, then quit it and delete the app. Only a small settings file stays in `~/Library/Preferences`.
+- Key mappings from other tools are kept, except for the keys you give to F13 or take back from it.
+- If you quit F13, your keys stay as they are until you restart the Mac or reconnect the keyboard. To remove F13, click the crosses first, then quit it and delete the app. Only a small settings file stays in `~/Library/Preferences`.
 
 F13 needs a Mac with Apple silicon and macOS 14 or later.
 

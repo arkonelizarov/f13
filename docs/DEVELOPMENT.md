@@ -17,10 +17,13 @@ F13 sets macOS's own `UserKeyMapping`, the same setting as `hidutil property --s
 background process that sees key presses; macOS itself does the swap.
 
 - **Merging.** Each keyboard's mapping is read first, and entries from other tools are written back unchanged.
-  A key that another tool already turned into F13 to F20 shows up in the window.
+  A key that another tool turned into F13 to F20 on all keyboards is taken over; on a single keyboard it is only shown.
+- **Checking.** Every write is read back. macOS silently ignores a whole mapping if it holds a letter, a digit or a number
+  pad sign and the app has no Input Monitoring permission, so F13 does not offer those keys.
 - **Staying.** macOS forgets the mapping at restart, and a new keyboard starts without one. So F13 sets it at launch
   (and again up to a minute later, after other login scripts), after sleep, and when a keyboard is connected.
-- **Choosing.** While a key is chosen, the mapping is paused, so keys already in use can be moved. The choice is saved first.
+- **Choosing.** While F13 waits for a key, all keys it offers act as themselves, also those changed by other tools. What was set
+  aside is saved first, so a crash loses nothing.
 - **Limit.** Keyboards define F13 to F24, but macOS has no key codes after F20, so apps would not see the rest.
 
 ## Updates

@@ -30,6 +30,15 @@ case ${1:-} in
 	exit
 	;;
 --release)
+	# A public build without these could never update itself.
+	settings=$(xcodebuild -showBuildSettings -project F13.xcodeproj -scheme F13 -configuration Release "${@:2}" 2>/dev/null)
+	for name in DEVELOPMENT_TEAM F13_BUNDLE_ID F13_UPDATE_REPOSITORY; do
+		value=$(sed -n "s/^ *$name = //p" <<<"$settings" | head -1)
+		if [[ -z $value || $value == com.example.* ]]; then
+			echo "Set $name in Config/Local.xcconfig first." >&2
+			exit 1
+		fi
+	done
 	archive=build/release.noindex/F13.xcarchive
 	rm -rf build/release.noindex build/F13.zip
 	mkdir -p build/release.noindex

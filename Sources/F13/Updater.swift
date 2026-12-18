@@ -11,6 +11,7 @@ final class Updater {
     private let bundleID = Bundle.main.bundleIdentifier ?? ""
     private let current = Version(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") ?? Version("0")!
     private var isRunning = false
+    private var failed: Version?
     private var clearing: Task<Void, Never>?
     private var isEnabled: @MainActor () -> Bool = { false }
     private var canRestart: @MainActor () -> Bool = { false }
@@ -36,7 +37,9 @@ final class Updater {
     }
 
     /// Looks for a newer release right now and installs it.
-    func check() async {
+    /// A version that could not be installed is left alone until F13 restarts or the user asks `again`.
+    func check(again: Bool = false) async {
+        if again { failed = nil }
         guard !repository.isEmpty, !team.isEmpty, isEnabled(), !isRunning else { return }
         isRunning = true
         defer { isRunning = false }
@@ -44,13 +47,17 @@ final class Updater {
         onNote("Checking…")
         do {
             let release = try await latestRelease()
+            if release.version == failed { return onNote("Could not update") }
             if current < release.version {
                 onNote("Updating to \(release.version)…")
                 let app = try await download(release)
+                defer { try? FileManager.default.removeItem(at: app.deletingLastPathComponent()) }
+                failed = release.version
                 try verify(app, version: release.version)
                 // Never while the window is open, and not if auto-update was turned off meanwhile.
-                while isEnabled(), !canRestart() { try await Task.sleep(for: .seconds(1)) }
-                if isEnabled() { try install(app) } else { try? FileManager.default.removeItem(at: app.deletingLastPathComponent()) }
+                while isEnabled(), !canRestart() { try await Task.sleep(for: .seconds(5)) }
+                if isEnabled() { try install(app) }
+                failed = nil
                 onNote(nil)
                 return
             }
@@ -90,14 +97,19 @@ final class Updater {
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw UpdateError("The download failed.") }
         let folder = FileManager.default.temporaryDirectory.appending(path: "F13-update-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let unzip = Process()
-        unzip.executableURL = URL(filePath: "/usr/bin/ditto")
-        unzip.arguments = ["-x", "-k", file.path, folder.path]
-        try unzip.run()
-        unzip.waitUntilExit()
-        try? FileManager.default.removeItem(at: file)
         let app = folder.appending(path: "F13.app")
-        guard unzip.terminationStatus == 0, FileManager.default.fileExists(atPath: app.path) else {
+        // Away from the main thread, so the window keeps working meanwhile.
+        let status = try await Task.detached {
+            defer { try? FileManager.default.removeItem(at: file) }
+            let unzip = Process()
+            unzip.executableURL = URL(filePath: "/usr/bin/ditto")
+            unzip.arguments = ["-x", "-k", file.path, folder.path]
+            try unzip.run()
+            unzip.waitUntilExit()
+            return unzip.terminationStatus
+        }.value
+        guard status == 0, FileManager.default.fileExists(atPath: app.path) else {
+            try? FileManager.default.removeItem(at: folder)
             throw UpdateError("The download is not a F13 app.")
         }
         return app
@@ -105,7 +117,7 @@ final class Updater {
 
     /// Same identifier, same team, Developer ID, notarized, every nested part intact, and the version
     /// the release promised.
-    private func verify(_ app: URL, version: Version) throws {
+    func verify(_ app: URL, version: Version) throws {
         var code: SecStaticCode?
         var requirement: SecRequirement?
         let text = "anchor apple generic and identifier \"\(bundleID)\" and certificate leaf[subject.OU] = \"\(team)\""
@@ -129,7 +141,6 @@ final class Updater {
     private func install(_ app: URL) throws {
         let installed = Bundle.main.bundleURL
         _ = try FileManager.default.replaceItemAt(installed, withItemAt: app)
-        try? FileManager.default.removeItem(at: app.deletingLastPathComponent())
         let reopen = Process()
         reopen.executableURL = URL(filePath: "/bin/sh")
         reopen.arguments = ["-c", "sleep 2; /usr/bin/open \"$0\"", installed.path]

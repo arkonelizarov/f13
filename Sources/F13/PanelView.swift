@@ -32,10 +32,10 @@ struct PanelView: View {
 
     private var title: String {
         if let key = model.waiting { return "Press a key for \(key.name)" }
-        return switch model.inUse {
+        return switch model.inUse.count {
         case 0: "No extra keys yet"
         case 1: "1 extra key"
-        default: "\(model.inUse) extra keys"
+        default: "\(model.inUse.count) extra keys"
         }
     }
 
@@ -50,7 +50,7 @@ struct PanelView: View {
         HStack(spacing: 14) {
             Spacer()
                 .overlay(alignment: .trailing) { tip }
-            IconToggle(isOn: $model.autoLaunch, icon: "play.circle", name: "Auto-launch")
+            IconToggle(isOn: Binding(get: { model.autoLaunch }, set: { model.setAutoLaunch($0) }), icon: "play.circle", name: "Auto-launch")
                 .onHover { hover(.launch, $0) }
             IconToggle(isOn: $model.autoUpdate, icon: "checkmark.icloud", name: "Auto-update")
                 .accessibilityHint("Version \(version)")
@@ -116,7 +116,7 @@ private struct KeyCap: View {
     @ObservedObject var model: AppModel
     let key: FunctionKey
 
-    private var names: [String] { model.assignments.sources(of: key).map(SourceKey.name(of:)) }
+    private var names: [String] { (model.inUse[key] ?? []).map(SourceKey.name(of:)) }
     /// All names, for the tooltip and VoiceOver.
     private var source: String? { names.isEmpty ? nil : names.joined(separator: ", ") }
     /// What fits on the key. Another tool may have mapped several keys to the same one.

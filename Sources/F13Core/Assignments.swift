@@ -7,68 +7,76 @@ public struct KeyMapping: Hashable, Sendable {
         self.source = source
         self.target = target
     }
+
+    var key: FunctionKey? { FunctionKey(usage: target) }
 }
 
-/// What the user chose, and how it fits into a mapping that may also hold entries from other tools.
-public struct Assignments: Codable, Equatable, Sendable {
-    struct Entry: Codable, Equatable, Sendable {
-        var key: FunctionKey
-        /// What another tool had this key do before. It gets that back later.
-        var previous: UInt64?
-    }
+/// What the user chose, and how it fits into mappings that may also hold entries from other tools.
+/// macOS keeps a mapping only as long as its keyboard stays connected, so what is remembered per keyboard ends with it.
+struct Assignments: Codable, Equatable {
+    /// Keys in use on every keyboard.
+    private(set) var chosen: [UInt64: FunctionKey] = [:]
+    /// Keys the user took back. Remembered because another tool may turn them into F13 to F20 again at login.
+    private(set) var released: Set<UInt64> = []
+    /// What other tools had a chosen key do, for each keyboard. It gets that back later.
+    private var earlier: [String: [UInt64: UInt64]] = [:]
+    /// Other tools' entries that are set aside while the user presses a key, for each keyboard.
+    var lifted: [String: [UInt64: UInt64]] = [:]
 
-    /// Keys in use, by what the keyboard sends.
-    private(set) var used: [UInt64: Entry] = [:]
-    /// Keys the user took back, with their earlier job. Remembered because another tool may map them again at login.
-    private(set) var released: [UInt64: UInt64?] = [:]
-
-    public init() {}
-
-    public func sources(of key: FunctionKey) -> [UInt64] {
-        used.filter { $0.value.key == key }.keys.sorted()
-    }
-
-    /// Takes over keys that another tool already turned into F13 to F20, so the window shows them and they stay.
-    public mutating func adopt(_ live: [KeyMapping]) {
-        for mapping in live where used[mapping.source] == nil && released[mapping.source] == nil {
-            if let key = FunctionKey(usage: mapping.target) { used[mapping.source] = Entry(key: key) }
+    /// Takes over keys that another tool turned into F13 to F20 on all keyboards, so that they stay.
+    mutating func adopt(_ global: [KeyMapping]) {
+        for mapping in global where chosen[mapping.source] == nil && !released.contains(mapping.source) {
+            if let key = mapping.key, SourceKey.isOffered(mapping.source) { chosen[mapping.source] = key }
         }
     }
 
-    /// `source` becomes `key`. A key that had this place before goes back to normal.
-    public mutating func assign(_ source: UInt64, to key: FunctionKey, live: [KeyMapping]) {
-        for other in sources(of: key) where other != source { release(other) }
-        let mapped = live.first { $0.source == source }?.target
-        let foreign = mapped.flatMap { FunctionKey(usage: $0) == nil && $0 != source ? $0 : nil }
-        used[source] = Entry(key: key, previous: foreign ?? used[source]?.previous ?? released[source] ?? nil)
-        released[source] = nil
+    mutating func choose(_ source: UInt64, as key: FunctionKey) {
+        chosen[source] = key
+        released.remove(source)
     }
 
-    /// Every key that acts as `key` gets its normal job back.
-    public mutating func release(_ key: FunctionKey) {
-        sources(of: key).forEach { release($0) }
+    mutating func release(_ source: UInt64) {
+        chosen[source] = nil
+        released.insert(source)
     }
 
-    private mutating func release(_ source: UInt64) {
-        guard let entry = used.removeValue(forKey: source) else { return }
-        released.updateValue(entry.previous, forKey: source)
+    /// Forgets keyboards that are gone.
+    mutating func keep(_ keyboards: Set<String>) {
+        earlier = earlier.filter { keyboards.contains($0.key) }
+        lifted = lifted.filter { keyboards.contains($0.key) }
+    }
+
+    /// The mapping a keyboard should have while the user presses a key: every key F13 offers acts as itself.
+    mutating func pause(_ live: [KeyMapping], on keyboard: String) -> [KeyMapping] {
+        live.filter { mapping in
+            guard mapping.key != nil || SourceKey.isOffered(mapping.source) else { return true }
+            if chosen[mapping.source]?.usage != mapping.target { lifted[keyboard, default: [:]][mapping.source] = mapping.target }
+            return false
+        }
     }
 
     /// The mapping a keyboard should have, given the one it has. Entries from other tools stay.
-    /// While `paused`, the keys in use act as themselves, so the user can press one to move it.
-    public func merged(into live: [KeyMapping], paused: Bool = false) -> [KeyMapping] {
+    mutating func merge(into live: [KeyMapping], on keyboard: String) -> [KeyMapping] {
+        var live = live
+        for (source, target) in (lifted.removeValue(forKey: keyboard) ?? [:]).sorted(by: { $0.key < $1.key })
+        where !live.contains(where: { $0.source == source }) {
+            live.append(KeyMapping(source: source, target: target))
+        }
+
+        var before = earlier.removeValue(forKey: keyboard) ?? [:]
         var result: [KeyMapping] = []
         for mapping in live {
-            if used[mapping.source] != nil { continue }
-            if let previous = released[mapping.source], FunctionKey(usage: mapping.target) != nil {
-                if let previous { result.append(KeyMapping(source: mapping.source, target: previous)) }
-                continue
+            if chosen[mapping.source] != nil {
+                if mapping.key == nil, mapping.source != mapping.target { before[mapping.source] = mapping.target }
+            } else if mapping.key == nil || !released.contains(mapping.source) {
+                result.append(mapping)
             }
-            result.append(mapping)
         }
-        if !paused {
-            result += used.sorted { $0.key < $1.key }.map { KeyMapping(source: $0.key, target: $0.value.key.usage) }
+        for (source, target) in before.sorted(by: { $0.key < $1.key }) where chosen[source] == nil {
+            if !result.contains(where: { $0.source == source }) { result.append(KeyMapping(source: source, target: target)) }
+            before[source] = nil
         }
-        return result
+        if !before.isEmpty { earlier[keyboard] = before }
+        return result + chosen.sorted { $0.key < $1.key }.map { KeyMapping(source: $0.key, target: $0.value.usage) }
     }
 }
