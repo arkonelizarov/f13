@@ -22,3 +22,9 @@ background process that sees key presses; macOS itself does the swap.
   (and again up to a minute later, after other login scripts), after sleep, and when a keyboard is connected.
 - **Choosing.** While a key is chosen, the mapping is paused, so keys already in use can be moved. The choice is saved first.
 - **Limit.** Keyboards define F13 to F24, but macOS has no key codes after F20, so apps would not see the rest.
+
+## Updates
+
+Every hour, and whenever auto-update is turned on, F13 asks GitHub for the latest release of `F13_UPDATE_REPOSITORY`.
+It installs `F13.zip` only if the app is signed by the same team's Developer ID, notarized by Apple and newer, and
+only while the window is closed. Without that setting F13 never goes online.

@@ -116,10 +116,11 @@ private struct KeyCap: View {
     @ObservedObject var model: AppModel
     let key: FunctionKey
 
-    private var source: String? {
-        let names = model.assignments.sources(of: key).map(SourceKey.name(of:))
-        return names.isEmpty ? nil : names.joined(separator: ", ")
-    }
+    private var names: [String] { model.assignments.sources(of: key).map(SourceKey.name(of:)) }
+    /// All names, for the tooltip and VoiceOver.
+    private var source: String? { names.isEmpty ? nil : names.joined(separator: ", ") }
+    /// What fits on the key. Another tool may have mapped several keys to the same one.
+    private var caption: String { names.count > 1 ? "\(names.count) keys" : names.first ?? " " }
     private var isWaiting: Bool { model.waiting == key }
 
     var body: some View {
@@ -127,7 +128,7 @@ private struct KeyCap: View {
         Button { model.choose(key) } label: {
             VStack(spacing: 2) {
                 Text(key.name).font(.system(size: 15, weight: .semibold, design: .rounded))
-                Text(isWaiting ? "Press…" : source ?? " ")
+                Text(isWaiting ? "Press…" : caption)
                     .font(.system(size: 10, weight: .medium))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -142,7 +143,10 @@ private struct KeyCap: View {
         }
         .buttonStyle(.plain)
         .overlay(alignment: .topTrailing) { cross }
-        .help([.f14, .f15].contains(key) ? "May also change the screen brightness" : "")
+        .contextMenu {
+            if source != nil { Button("Remove") { model.release(key) } }
+        }
+        .help(names.count > 1 ? names.joined(separator: ", ") : [.f14, .f15].contains(key) ? "May also change the screen brightness" : "")
         .accessibilityLabel(key.name)
         .accessibilityValue(isWaiting ? "Waiting for a key" : source ?? "Free")
     }
@@ -154,7 +158,7 @@ private struct KeyCap: View {
             Button { model.release(key) } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(.black.opacity(0.55))
+                    .foregroundStyle(.black.opacity(0.7))
                     .frame(width: 20, height: 20)
                     .contentShape(Rectangle())
             }

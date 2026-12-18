@@ -22,7 +22,7 @@ final class Updater {
         self.team = team
     }
 
-    /// Checks a minute after launch and then every six hours, while `isEnabled` says so.
+    /// Checks a minute after launch and then every hour, while `isEnabled` says so.
     func start(isEnabled: @escaping @MainActor () -> Bool, canRestart: @escaping @MainActor () -> Bool) {
         self.isEnabled = isEnabled
         self.canRestart = canRestart
@@ -30,7 +30,7 @@ final class Updater {
             try? await Task.sleep(for: .seconds(60))
             while let self {
                 await self.check()
-                try? await Task.sleep(for: .seconds(6 * 3600))
+                try? await Task.sleep(for: .seconds(3600))
             }
         }
     }

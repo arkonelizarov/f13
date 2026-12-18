@@ -6,7 +6,11 @@ import SwiftUI
 
 final class FakeKeyboard: Keyboard {
     var mapping: [KeyMapping] = []
-    func write(_ mapping: [KeyMapping]) -> Bool { self.mapping = mapping; return true }
+    var refuses = false
+    func write(_ mapping: [KeyMapping]) -> Bool {
+        if !refuses { self.mapping = mapping }
+        return !refuses
+    }
 }
 
 func picture(_ size: NSSize, _ draw: () -> Void) -> NSBitmapImageRep {
@@ -28,23 +32,23 @@ MainActor.assumeIsolated {
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.prohibited)
 
-    @MainActor func panel(_ name: String, dark: Bool = false, waiting: Bool = false) {
+    @MainActor func panel(_ name: String, dark: Bool = false, keys: [(UInt16, FunctionKey)] = [(57, .f18), (54, .f13)], _ act: (AppModel, FakeKeyboard) -> Void = { _, _ in }) {
         NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         let suite = "F13Screenshot-" + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let keyboard = FakeKeyboard()
-        keyboard.mapping = [KeyMapping(source: SourceKey.capsLock, target: FunctionKey.f18.usage),
-                            KeyMapping(source: SourceKey(keyCode: 54)!.usage, target: FunctionKey.f13.usage)]
+        keyboard.mapping = keys.map { KeyMapping(source: SourceKey(keyCode: $0.0)!.usage, target: $0.1.usage) }
         let model = AppModel(defaults: defaults) { [keyboard] }
         model.refresh()
-        if waiting { model.choose(.f19) }
+        act(model, keyboard)
         let view = NSHostingView(rootView: PanelView(model: model))
         view.frame = NSRect(origin: .zero, size: view.fittingSize)
         let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.contentView = view
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
-        let size = view.bounds.size
+        let size = view.fittingSize
+        print(name, Int(size.width), "x", Int(size.height))
         let shot = picture(size) {}
         view.cacheDisplay(in: view.bounds, to: shot)
         let margin = 60.0
@@ -68,8 +72,19 @@ MainActor.assumeIsolated {
         model.cancel()
     }
     panel("screenshot.png")
-    panel("waiting.png", waiting: true)
+    panel("waiting.png") { model, _ in model.choose(.f19) }
     panel("dark.png", dark: true)
+    panel("empty.png", keys: [])
+    panel("wrong-key.png") { model, _ in
+        model.choose(.f19)
+        model.pressed(0)
+    }
+    panel("refused.png") { model, keyboard in
+        keyboard.refuses = true
+        model.release(.f18)
+    }
+    // Two keys on one, and the longest names.
+    panel("long-names.png", keys: [(57, .f18), (54, .f18), (121, .f14), (76, .f16)])
 
     // The app icon, then the menu bar logo in its three states: large, and at its real size on light and dark.
     save(picture(NSSize(width: 760, height: 260)) {

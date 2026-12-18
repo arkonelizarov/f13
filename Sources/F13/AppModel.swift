@@ -101,7 +101,7 @@ final class AppModel: ObservableObject {
         report(remapper.release(key))
     }
 
-    private func pressed(_ code: UInt16) {
+    func pressed(_ code: UInt16) {
         guard let key = waiting, taking == nil else { return }
         if code == 53 { return cancel() }   // Esc
         guard let source = SourceKey(keyCode: code) else {
@@ -124,9 +124,15 @@ final class AppModel: ObservableObject {
         waiting = nil
     }
 
+    private static let refused = "macOS refused the change. Please try again."
+
     private func report(_ succeeded: Bool) {
         if assignments != remapper.assignments { assignments = remapper.assignments }
-        if !succeeded { message = "macOS did not allow the change." }
+        if !succeeded {
+            message = Self.refused
+        } else if message == Self.refused {
+            message = nil
+        }
     }
 
     private func updateLoginItem() {
