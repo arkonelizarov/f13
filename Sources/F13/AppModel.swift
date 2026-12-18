@@ -134,8 +134,9 @@ final class AppModel: ObservableObject {
             return
         }
         taking = Task {
-            await KeyCapture.released(code)
+            let isUp = await KeyCapture.released(code)
             guard !Task.isCancelled else { return }
+            guard isUp else { return cancel() }
             lastUsed = .now
             stopWaiting()
             report(remapper.assign(source.usage, to: key))

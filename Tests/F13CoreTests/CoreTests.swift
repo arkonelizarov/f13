@@ -255,6 +255,18 @@ final class CoreTests: KeyTestCase {
         XCTAssertEqual(capsLockTurnedOff, 2)
     }
 
+    func testDamagedSettingsChangeNoKeys() throws {
+        var bad = Assignments()
+        bad.choose(letterA, as: .f13)
+        bad.choose(caps, as: .f18)
+        for (data, expected) in [(Data("{".utf8), []), (try JSONEncoder().encode(bad), [map(caps, .f18)])] {
+            defaults.set(data, forKey: "assignments")
+            let keyboard = FakeKeyboard()
+            remapper(keyboard).apply()
+            XCTAssertEqual(keyboard.mapping, expected)
+        }
+    }
+
     func testVersions() {
         XCTAssertLessThan(Version("0.1.9")!, Version("v0.1.10")!)
         XCTAssertEqual(Version("1.0"), Version("1"))

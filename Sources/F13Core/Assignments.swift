@@ -40,6 +40,11 @@ struct Assignments: Codable, Equatable {
         released.insert(source)
     }
 
+    /// Drops what F13 never offers, in case the saved settings were damaged or changed.
+    mutating func dropUnknownKeys() {
+        chosen = chosen.filter { SourceKey.isOffered($0.key) }
+    }
+
     /// Forgets keyboards that are gone.
     mutating func keep(_ keyboards: Set<String>) {
         earlier = earlier.filter { keyboards.contains($0.key) }

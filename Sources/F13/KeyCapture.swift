@@ -28,15 +28,17 @@ final class KeyCapture {
     }
 
     /// Waits until the key is up. Changing a key that is held down could leave its old job stuck on.
-    static func released(_ code: UInt16) async {
+    /// False if it is still down after five seconds.
+    static func released(_ code: UInt16) async -> Bool {
         // Caps Lock reports its light rather than the key, and holding it does nothing.
         if code == 57 {
             try? await Task.sleep(for: .milliseconds(300))
-            return
+            return true
         }
         for _ in 0..<250 where CGEventSource.keyState(.hidSystemState, key: code) {
             try? await Task.sleep(for: .milliseconds(20))
         }
         try? await Task.sleep(for: .milliseconds(50))
+        return !CGEventSource.keyState(.hidSystemState, key: code)
     }
 }

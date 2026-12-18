@@ -40,6 +40,7 @@ public final class Remapper {
         self.defaults = defaults
         self.system = system
         assignments = defaults.data(forKey: "assignments").flatMap { try? JSONDecoder().decode(Assignments.self, from: $0) } ?? Assignments()
+        assignments.dropUnknownKeys()
     }
 
     /// Puts the keys in place wherever they are missing. False if macOS refused.

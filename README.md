@@ -61,4 +61,4 @@ Because macOS does. Keyboards can send F21 to F24, but Mac apps never see them.
 
 ---
 
-<sub>[For developers](docs/DEVELOPMENT.md) · [MIT License](LICENSE) · Icons by [Lucide](Sources/F13/Lucide-LICENSE.txt)</sub>
+<sub>[How F13 protects you](docs/SECURITY-STANDARD-SUMMARY.md) · [For developers](docs/DEVELOPMENT.md) · [MIT License](LICENSE) · Icons by [Lucide](Sources/F13/Lucide-LICENSE.txt)</sub>
