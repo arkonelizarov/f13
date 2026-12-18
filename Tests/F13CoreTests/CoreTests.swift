@@ -508,3 +508,46 @@ final class ReleaseTests: XCTestCase {
         }
     }
 }
+
+final class ReopenTests: XCTestCase {
+    /// Runs the script with a stand-in for `open` that starts F13 only at the given try, and returns the tries made.
+    private func tries(startsAt start: Int) throws -> (count: Int, arguments: String, status: Int32) {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "F13Tests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let open = folder.appending(path: "open"), log = folder.appending(path: "log"), running = folder.appending(path: "running")
+        try """
+        #!/bin/sh
+        echo "$@" >> '\(log.path)'
+        [ "$(wc -l < '\(log.path)')" -lt \(start) ] || touch '\(running.path)'
+        """.write(to: open, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: open.path)
+
+        let ending = Process()
+        ending.executableURL = URL(filePath: "/bin/sleep")
+        ending.arguments = ["0.3"]
+        try ending.run()
+        let shell = Process()
+        shell.executableURL = URL(filePath: "/bin/sh")
+        shell.arguments = ["-c", Reopen.script(open: "'\(open.path)'", isRunning: "test -e '\(running.path)'"),
+                           "/My Apps/F13.app", String(ending.processIdentifier), "--quietly"]
+        try shell.run()
+        shell.waitUntilExit()
+        XCTAssertFalse(ending.isRunning, "The old copy must be gone first")
+        let lines = try String(contentsOf: log, encoding: .utf8).split(separator: "\n")
+        return (lines.count, String(lines[0]), shell.terminationStatus)
+    }
+
+    func testOpensTheNewCopyOnceIfItStarts() throws {
+        let result = try tries(startsAt: 1)
+        XCTAssertEqual(result.count, 1)
+        XCTAssertEqual(result.arguments, "-g /My Apps/F13.app --args --quietly")
+        XCTAssertEqual(result.status, 0)
+    }
+
+    func testTriesAgainIfMacOSStartedNothing() throws {
+        let result = try tries(startsAt: 2)
+        XCTAssertEqual(result.count, 2)
+        XCTAssertEqual(result.status, 0)
+    }
+}
