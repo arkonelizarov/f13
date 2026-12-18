@@ -30,7 +30,7 @@ MainActor.assumeIsolated {
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.prohibited)
 
-    @MainActor func panel(_ name: String, dark: Bool = false, keys: [(UInt16, FunctionKey)] = [(57, .f18), (54, .f13)], _ act: (AppModel, FakeKeyboard) -> Void = { _, _ in }) {
+    @MainActor func panel(_ name: String, dark: Bool = false, keys: [(UInt16, FunctionKey)] = [(57, .f13), (54, .f16)], hovered: FooterButton? = nil, _ act: (AppModel, FakeKeyboard) -> Void = { _, _ in }) {
         NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         let suite = "F13Screenshot-" + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
@@ -40,7 +40,7 @@ MainActor.assumeIsolated {
         let model = AppModel(defaults: defaults, system: KeyboardSystem { [keyboard] })
         model.refresh()
         act(model, keyboard)
-        let view = NSHostingView(rootView: PanelView(model: model))
+        let view = NSHostingView(rootView: PanelView(model: model, hovered: hovered))
         view.frame = NSRect(origin: .zero, size: view.fittingSize)
         let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.contentView = view
@@ -73,13 +73,19 @@ MainActor.assumeIsolated {
     panel("waiting.png") { model, _ in model.choose(.f19) }
     panel("dark.png", dark: true)
     panel("empty.png", keys: [])
+    for dark in [false, true] {
+        panel(dark ? "off-dark.png" : "off.png", dark: dark, hovered: .launch) { model, _ in
+            model.autoLaunch = false
+            model.autoUpdate = false
+        }
+    }
     panel("wrong-key.png") { model, _ in
         model.choose(.f19)
         model.pressed(0)
     }
     panel("refused.png") { model, keyboard in
         keyboard.refuses = true
-        model.release(.f18)
+        model.release(.f13)
     }
     // Two keys on one, and the longest names.
     panel("long-names.png", keys: [(57, .f18), (54, .f18), (121, .f14), (76, .f16)])

@@ -10,7 +10,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var waiting: FunctionKey?
     @Published private(set) var message: String?
     /// Open F13 at login. Without it, macOS forgets the keys at restart.
-    @Published private(set) var autoLaunch = true
+    @Published var autoLaunch = true
     /// Install new versions by itself. Turning it on checks at once.
     @Published var autoUpdate: Bool {
         didSet {

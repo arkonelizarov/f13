@@ -1,12 +1,12 @@
 import F13Core
 import SwiftUI
 
-enum FooterIcon { case launch, update, quit }
+enum FooterButton { case launch, update, quit }
 
 struct PanelView: View {
     @ObservedObject var model: AppModel
-    /// The footer icon under the pointer.
-    @State var hovered: FooterIcon?
+    /// The footer button under the pointer.
+    @State var hovered: FooterButton?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -47,22 +47,36 @@ struct PanelView: View {
     private var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
 
     private var footer: some View {
-        HStack(spacing: 14) {
+        // The icons are 18 points wide and 16 apart; each takes clicks in 28 by 28.
+        HStack(spacing: 6) {
             Spacer()
                 .overlay(alignment: .trailing) { tip }
-            IconToggle(isOn: Binding(get: { model.autoLaunch }, set: { model.setAutoLaunch($0) }), icon: "play.circle", name: "Auto-launch")
-                .onHover { hover(.launch, $0) }
-            IconToggle(isOn: $model.autoUpdate, icon: "checkmark.icloud", name: "Auto-update")
+            button(.launch, model.autoLaunch ? .launchOn : .launchOff, isOn: model.autoLaunch) { model.setAutoLaunch(!model.autoLaunch) }
+                .accessibilityLabel("Auto-launch")
+                .accessibilityValue(model.autoLaunch ? "On" : "Off")
+            button(.update, model.autoUpdate ? .updateOn : .updateOff, isOn: model.autoUpdate) { model.autoUpdate.toggle() }
+                .accessibilityLabel("Auto-update")
+                .accessibilityValue(model.autoUpdate ? "On" : "Off")
                 .accessibilityHint("Version \(version)")
-                .onHover { hover(.update, $0) }
-            Button { NSApp.terminate(nil) } label: { Image(systemName: "power") }
-                .buttonStyle(.borderless)
-                .foregroundStyle(.secondary)
-                .onHover { hover(.quit, $0) }
+            button(.quit, .quit) { NSApp.terminate(nil) }
                 .accessibilityLabel("Quit F13")
         }
-        .font(.system(size: 13, weight: .medium))
+        .padding(.trailing, -5)
+        .frame(height: 15.5)
         .onDisappear { hovered = nil }
+    }
+
+    private func button(_ name: FooterButton, _ icon: FooterIcon, isOn: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            icon.image
+                .foregroundStyle(isOn ? Color.accentColor : .primary.opacity(hovered == name ? 1 : 0.68))
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in
+            if inside { hovered = name } else if hovered == name { hovered = nil }
+        }
     }
 
     /// Shown at once, unlike the system tooltip, which waits. It uses the free space next to the icons, so it covers nothing.
@@ -85,29 +99,10 @@ struct PanelView: View {
         switch hovered {
         case .launch: "Auto-launch \(model.autoLaunch ? "on" : "off")"
         case .update where model.autoUpdate && model.updateNote != nil: model.updateNote
-        case .update: "Auto-update \(model.autoUpdate ? "on" : "off") · \(version)"
+        case .update: "Auto-update \(model.autoUpdate ? "on" : "off"), \(version)"
         case .quit: "Quit"
         case nil: nil
         }
-    }
-
-    private func hover(_ icon: FooterIcon, _ inside: Bool) {
-        if inside { hovered = icon } else if hovered == icon { hovered = nil }
-    }
-}
-
-/// A small icon that is tinted when on.
-private struct IconToggle: View {
-    @Binding var isOn: Bool
-    let icon: String
-    let name: String
-
-    var body: some View {
-        Button { isOn.toggle() } label: { Image(systemName: icon) }
-            .buttonStyle(.borderless)
-            .foregroundStyle(isOn ? Color.accentColor : .secondary.opacity(0.6))
-            .accessibilityLabel(name)
-            .accessibilityValue(isOn ? "On" : "Off")
     }
 }
 
