@@ -40,9 +40,14 @@ struct Assignments: Codable, Equatable {
         released.insert(source)
     }
 
-    /// Drops what F13 never offers, in case the saved settings were damaged or changed.
+    /// Drops what F13 could not have saved itself, in case the settings were damaged or changed.
+    /// What is left of the other tools' entries follows the same conditions as `pause` and `merge`, which save them.
     mutating func dropUnknownKeys() {
         chosen = chosen.filter { SourceKey.isOffered($0.key) }
+        lifted = lifted.mapValues { $0.filter { FunctionKey(usage: $0.value) != nil || SourceKey.isOffered($0.key) } }
+        earlier = earlier.mapValues {
+            $0.filter { SourceKey.isOffered($0.key) && FunctionKey(usage: $0.value) == nil && $0.key != $0.value }
+        }
     }
 
     /// Forgets keyboards that are gone.

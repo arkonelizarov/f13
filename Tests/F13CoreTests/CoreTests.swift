@@ -269,6 +269,32 @@ final class CoreTests: KeyTestCase {
         }
     }
 
+    /// Entries of other tools that F13 put aside are saved too, so they can be damaged as well.
+    private func saveAside(_ table: String, _ entries: [KeyMapping], chosen: [UInt64]) throws {
+        var saved: [String: Any] = ["chosen": chosen, "released": [], "lifted": [:], "earlier": [:]]
+        saved[table] = ["one": entries.flatMap { [$0.source, $0.target] }]
+        defaults.set(try JSONSerialization.data(withJSONObject: saved), forKey: "assignments")
+    }
+
+    func testDamagedEntriesPutAsideChangeNoKeys() throws {
+        let leftControl: UInt64 = 0x7_0000_00E0
+        // Set aside while a key is chosen: only from an offered key, or to F13 to F20.
+        try saveAside("lifted", [map(leftControl, escape), map(caps, escape), map(leftControl + 1, .f14)], chosen: [])
+        let keyboard = FakeKeyboard()
+        remapper(keyboard).apply()
+        XCTAssertEqual(Set(keyboard.mapping), [map(caps, escape), map(leftControl + 1, .f14)])
+
+        // The earlier job of a chosen key: only of an offered key, and never F13 to F20 or the key itself.
+        try saveAside("earlier", [map(leftControl, escape), map(caps, escape), map(rightCommand, .f14), map(rightOption, rightOption)],
+                      chosen: [caps, 18])
+        let other = FakeKeyboard()
+        let remapper = remapper(other)
+        remapper.apply()
+        XCTAssertEqual(other.mapping, [map(caps, .f18)])
+        XCTAssertTrue(remapper.release(.f18))
+        XCTAssertEqual(other.mapping, [map(caps, escape)])
+    }
+
     func testVersions() {
         XCTAssertLessThan(Version("0.1.9")!, Version("v0.1.10")!)
         XCTAssertEqual(Version("1.0"), Version("1"))
@@ -550,5 +576,48 @@ final class MoveTests: KeyTestCase {
         Move.settings(from: old, to: defaults)
         XCTAssertNil(defaults.object(forKey: "moved"))
         XCTAssertNil(defaults.object(forKey: "started"))
+    }
+}
+
+final class ReopenTests: XCTestCase {
+    /// Runs the script with a stand-in for `open` that starts F13 only at the given try, and returns the tries made.
+    private func tries(startsAt start: Int) throws -> (count: Int, arguments: String, status: Int32) {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "F13Tests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let open = folder.appending(path: "open"), log = folder.appending(path: "log"), running = folder.appending(path: "running")
+        try """
+        #!/bin/sh
+        echo "$@" >> '\(log.path)'
+        [ "$(wc -l < '\(log.path)')" -lt \(start) ] || touch '\(running.path)'
+        """.write(to: open, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: open.path)
+
+        let ending = Process()
+        ending.executableURL = URL(filePath: "/bin/sleep")
+        ending.arguments = ["0.3"]
+        try ending.run()
+        let shell = Process()
+        shell.executableURL = URL(filePath: "/bin/sh")
+        shell.arguments = ["-c", Reopen.script(open: "'\(open.path)'", isRunning: "test -e '\(running.path)'"),
+                           "/My Apps/F13.app", String(ending.processIdentifier), "--quietly"]
+        try shell.run()
+        shell.waitUntilExit()
+        XCTAssertFalse(ending.isRunning, "The old copy must be gone first")
+        let lines = try String(contentsOf: log, encoding: .utf8).split(separator: "\n")
+        return (lines.count, String(lines[0]), shell.terminationStatus)
+    }
+
+    func testOpensTheNewCopyOnceIfItStarts() throws {
+        let result = try tries(startsAt: 1)
+        XCTAssertEqual(result.count, 1)
+        XCTAssertEqual(result.arguments, "-g /My Apps/F13.app --args --quietly")
+        XCTAssertEqual(result.status, 0)
+    }
+
+    func testTriesAgainIfMacOSStartedNothing() throws {
+        let result = try tries(startsAt: 2)
+        XCTAssertEqual(result.count, 2)
+        XCTAssertEqual(result.status, 0)
     }
 }
