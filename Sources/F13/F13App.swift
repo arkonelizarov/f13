@@ -1,55 +1,42 @@
+import Combine
 import SwiftUI
 
+/// The menu bar icon and the window under it. SwiftUI's own `MenuBarExtra` cannot be opened by the app itself.
 @main
-struct F13App: App {
-    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
-
-    var body: some Scene {
-        MenuBarExtra {
-            PanelView(model: delegate.model)
-                .onAppear { delegate.model.opened() }
-                .onDisappear { delegate.model.closed() }
-                .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in delegate.model.opened() }
-                // Clicking elsewhere takes the keyboard away from the window, so it can no longer wait for a key.
-                .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in delegate.model.closed() }
-        } label: {
-            MenuBarLabel(model: delegate.model)
-        }
-        .menuBarExtraStyle(.window)
-    }
-}
-
-private struct MenuBarLabel: View {
-    @ObservedObject var model: AppModel
-    @StateObject private var motion = LogoMotion()
-
-    var body: some View {
-        Image(nsImage: Logo.menuBarImage(motion.position))
-            .accessibilityLabel("F13: \(model.inUse.count) in use")
-            .onAppear { motion.move(to: target) }
-            .onChange(of: target) { motion.move(to: $1) }
-    }
-
-    private var target: CGFloat {
-        model.waiting != nil ? Logo.waiting : !model.inUse.isEmpty ? Logo.full : Logo.empty
-    }
-}
-
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
-    let model = AppModel()
+final class F13App: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private static let shared = F13App()
+    private let model = AppModel()
+    private let motion = LogoMotion()
+    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    private lazy var panel = Panel(model: model)
+    private var watching: Set<AnyCancellable> = []
+    private var lastClosed = ContinuousClock.now - .seconds(1)
+
+    static func main() {
+        NSApplication.shared.delegate = shared
+        NSApplication.shared.setActivationPolicy(.accessory)
+        NSApplication.shared.run()
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let isQuiet = startedQuietly
-        model.closeWindow = { [weak self] in self?.toggleWindow() }
+        item.button?.target = self
+        item.button?.action = #selector(toggle)
+        item.button?.sendAction(on: .leftMouseDown)
+        motion.$position.sink { [item] in item.button?.image = Logo.menuBarImage($0) }.store(in: &watching)
+        model.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] in self?.updateIcon() }.store(in: &watching)
+        updateIcon()
+        panel.delegate = self
+        model.closeWindow = { [weak self] in self?.hide() }
         model.start()
         // The menu bar places the icon a moment after launch, and the window hangs under it.
-        if !isQuiet { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.openWindow() } }
+        if !isQuiet { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.show() } }
     }
 
     /// Opened again from Finder or Spotlight.
     func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        openWindow()
+        show()
         return false
     }
 
@@ -63,15 +50,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             && event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
     }
 
-    private func openWindow() {
-        if !model.isOpen { toggleWindow() }
+    private func updateIcon() {
+        motion.move(to: model.waiting != nil ? Logo.waiting : !model.inUse.isEmpty ? Logo.full : Logo.empty)
+        item.button?.setAccessibilityLabel("F13: \(model.inUse.count) in use")
     }
 
-    /// SwiftUI has no call that opens or closes the window of a menu bar icon, so this clicks the icon.
-    private func toggleWindow() {
-        func button(in view: NSView?) -> NSStatusBarButton? {
-            view as? NSStatusBarButton ?? view?.subviews.lazy.compactMap { button(in: $0) }.first
-        }
-        NSApp.windows.lazy.compactMap { button(in: $0.contentView) }.first?.performClick(nil)
+    // MARK: - Window
+
+    @objc private func toggle() {
+        if panel.isVisible { return hide() }
+        // The click on the icon may already have closed the window by taking the keyboard from it.
+        if .now - lastClosed > .milliseconds(200) { show() }
+    }
+
+    private func show() {
+        guard !panel.isVisible else { return panel.makeKeyAndOrderFront(nil) }
+        guard let icon = item.button?.window?.frame, let screen = item.button?.window?.screen ?? .main else { return }
+        model.opened()
+        panel.open(below: icon, on: screen)
+    }
+
+    private func hide() {
+        guard panel.isVisible else { return }
+        lastClosed = .now
+        panel.orderOut(nil)
+        model.closed()
+    }
+
+    /// Clicking elsewhere takes the keyboard away from the window, so it can no longer wait for a key.
+    func windowDidResignKey(_ notification: Notification) { hide() }
+}
+
+/// The window under the menu bar icon. It takes key presses without making F13 the app in front.
+private final class Panel: NSPanel {
+    init(model: AppModel) {
+        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        let shape = RoundedRectangle(cornerRadius: 12)
+        contentViewController = NSHostingController(rootView: PanelView(model: model).clipShape(shape)
+            .overlay(shape.strokeBorder(.primary.opacity(0.12), lineWidth: 0.5)))
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        level = .statusBar
+        // Panels hide by default when another app comes to the front.
+        hidesOnDeactivate = false
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        isReleasedWhenClosed = false
+    }
+
+    override var canBecomeKey: Bool { true }
+
+    func open(below icon: NSRect, on screen: NSScreen) {
+        guard let size = contentViewController?.view.fittingSize else { return }
+        let area = screen.visibleFrame
+        let x = min(max(icon.midX - size.width / 2, area.minX + 8), area.maxX - size.width - 8)
+        setFrame(NSRect(x: x, y: min(icon.minY, area.maxY) - 6 - size.height, width: size.width, height: size.height), display: true)
+        makeKeyAndOrderFront(nil)
+        invalidateShadow()
     }
 }
