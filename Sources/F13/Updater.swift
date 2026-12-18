@@ -6,6 +6,8 @@ import F13Core
 /// same team's Developer ID, notarized by Apple and newer than this copy; otherwise it is ignored.
 @MainActor
 final class Updater {
+    /// Tells the new copy that no person opened it, so its window stays closed.
+    static let quietly = "--quietly"
     private let repository: String
     private let team: String
     private let bundleID = Bundle.main.bundleIdentifier ?? ""
@@ -137,8 +139,8 @@ final class Updater {
         _ = try FileManager.default.replaceItemAt(installed, withItemAt: app)
         let reopen = Process()
         reopen.executableURL = URL(filePath: "/bin/sh")
-        reopen.arguments = ["-c", "while /bin/kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; /usr/bin/open -g \"$0\"",
-                            installed.path, String(ProcessInfo.processInfo.processIdentifier)]
+        reopen.arguments = ["-c", "while /bin/kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; /usr/bin/open -g \"$0\" --args \"$2\"",
+                            installed.path, String(ProcessInfo.processInfo.processIdentifier), Self.quietly]
         try reopen.run()
         // Quitting skips the usual cleanup.
         try? FileManager.default.removeItem(at: app.deletingLastPathComponent())

@@ -18,6 +18,8 @@ struct PanelView: View {
         }
         .padding(14)
         .frame(width: 320)
+        // Escape. While F13 waits for a key, KeyCapture takes it first and only cancels the choice.
+        .background { Button("") { model.closeWindow() }.keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true) }
         // Opaque, so the desktop does not show through (also in screenshots).
         .background(Color(nsColor: .windowBackgroundColor).ignoresSafeArea())
     }
@@ -59,6 +61,7 @@ struct PanelView: View {
                 .accessibilityValue(model.autoUpdate ? "On" : "Off")
                 .accessibilityHint(model.autoUpdate ? model.updateNote ?? "Version \(version)" : "Version \(version)")
             button(.quit, .quit) { NSApp.terminate(nil) }
+                .keyboardShortcut("q")
                 .accessibilityLabel("Quit F13")
         }
         .padding(.trailing, -5)

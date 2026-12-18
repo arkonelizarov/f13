@@ -39,6 +39,39 @@ private struct MenuBarLabel: View {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = AppModel()
 
-    func applicationDidFinishLaunching(_ notification: Notification) { model.start() }
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let isQuiet = startedQuietly
+        model.closeWindow = { [weak self] in self?.toggleWindow() }
+        model.start()
+        // The menu bar places the icon a moment after launch, and the window hangs under it.
+        if !isQuiet { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.openWindow() } }
+    }
+
+    /// Opened again from Finder or Spotlight.
+    func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        openWindow()
+        return false
+    }
+
     func applicationWillTerminate(_ notification: Notification) { model.cancel() }
+
+    /// Started by macOS at login or by an update, not by a person: no window then.
+    private var startedQuietly: Bool {
+        if CommandLine.arguments.contains(Updater.quietly) { return true }
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        return event?.eventID == kAEOpenApplication
+            && event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+    }
+
+    private func openWindow() {
+        if !model.isOpen { toggleWindow() }
+    }
+
+    /// SwiftUI has no call that opens or closes the window of a menu bar icon, so this clicks the icon.
+    private func toggleWindow() {
+        func button(in view: NSView?) -> NSStatusBarButton? {
+            view as? NSStatusBarButton ?? view?.subviews.lazy.compactMap { button(in: $0) }.first
+        }
+        NSApp.windows.lazy.compactMap { button(in: $0.contentView) }.first?.performClick(nil)
+    }
 }

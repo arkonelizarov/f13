@@ -7,7 +7,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var inUse: [FunctionKey: [UInt64]] = [:]
     /// The function key that waits for a key press.
     @Published private(set) var waiting: FunctionKey?
-    @Published private(set) var message: String?
+    @Published var message: String?
     /// Open F13 at login. Without it, macOS forgets the keys at restart.
     @Published var autoLaunch = true
     /// Install new versions by itself. Turning it on checks at once.
@@ -32,7 +32,9 @@ final class AppModel: ObservableObject {
     private let capture = KeyCapture()
     private var watcher: KeyboardWatcher?
     private var taking: Task<Void, Never>?
-    private var isOpen = false
+    private(set) var isOpen = false
+    /// Closes the window, for Escape.
+    var closeWindow: () -> Void = {}
     private var lastUsed = ContinuousClock.now
     /// An update waits until the window is closed or was left alone for five minutes, and never cuts off a choice.
     var isUnused: Bool { isUnused(at: .now) }
