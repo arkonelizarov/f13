@@ -66,7 +66,8 @@ struct PanelView: View {
         }
         .padding(.trailing, -5)
         .frame(height: 15.5)
-        .onDisappear { hovered = nil }
+        // The pointer does not say goodbye when the window closes under it.
+        .onChange(of: model.isOpen) { hovered = nil }
     }
 
     private func button(_ name: FooterButton, _ icon: FooterIcon, isOn: Bool = false, action: @escaping () -> Void) -> some View {
