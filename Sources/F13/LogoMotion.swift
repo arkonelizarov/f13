@@ -2,8 +2,8 @@ import AppKit
 
 /// Moves the menu bar logo towards its new state like a soft spring. It only runs while something moves.
 @MainActor final class LogoMotion: ObservableObject {
-    @Published private(set) var position = Logo.asleep
-    private var target = Logo.asleep
+    @Published private(set) var position = Logo.empty
+    private var target = Logo.empty
     private var speed: CGFloat = 0
     private var timer: Timer?
     private var last = 0.0

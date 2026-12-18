@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/icon.png" width="128" alt="F13 icon: a black cat whose head is a key">
+<img src="docs/icon.png" width="128" alt="F13 icon">
 
 # F13
 

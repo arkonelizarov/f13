@@ -78,11 +78,11 @@ MainActor.assumeIsolated {
         Logo.drawAppIcon(in: CGRect(x: 10, y: 10, width: 240, height: 240))
         NSColor.black.set()
         NSRect(x: 270, y: 30, width: 470, height: 40).fill()
-        for (index, state) in [Logo.asleep, Logo.waiting, Logo.happy].enumerated() {
+        for (index, level) in [Logo.empty, Logo.waiting, Logo.full].enumerated() {
             let x = 290 + 155 * Double(index)
-            Logo.draw(state, in: CGRect(x: x, y: 130, width: 110, height: 104), color: .black)
-            Logo.draw(state, in: CGRect(x: x + 45, y: 86, width: 19, height: 18), color: .black)
-            Logo.draw(state, in: CGRect(x: x + 45, y: 41, width: 19, height: 18), color: .white)
+            Logo.drawKey(level, in: CGRect(x: x, y: 150, width: 120, height: 80), color: .black)
+            Logo.drawKey(level, in: CGRect(x: x + 46, y: 90.5, width: 27, height: 17), color: .black)
+            Logo.drawKey(level, in: CGRect(x: x + 46, y: 41.5, width: 27, height: 17), color: .white)
         }
     }, "logo.png")
 }

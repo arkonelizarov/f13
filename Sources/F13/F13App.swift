@@ -36,7 +36,7 @@ private struct MenuBarLabel: View {
     }
 
     private var target: CGFloat {
-        model.waiting != nil ? Logo.waiting : model.inUse > 0 ? Logo.happy : Logo.asleep
+        model.waiting != nil ? Logo.waiting : model.inUse > 0 ? Logo.full : Logo.empty
     }
 }
 
