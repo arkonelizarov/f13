@@ -6,6 +6,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
+if [[ ${1:-} == --release && -n $(git status --porcelain) ]]; then
+	echo "Commit your changes first: a release is built from a commit." >&2
+	exit 1
+fi
 mkdir -p build/F13.iconset build/tools
 
 swiftc -swift-version 6 -parse-as-library -o build/tools/icon Sources/F13/Logo.swift scripts/icon.swift
