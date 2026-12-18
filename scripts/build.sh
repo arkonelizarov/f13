@@ -54,7 +54,14 @@ case ${1:-} in
 	echo "Uploaded. Waiting for Apple's check…"
 	for _ in $(seq 1 60); do
 		if xcodebuild -exportNotarizedApp -archivePath "$archive" -exportPath build/release.noindex/app >/dev/null 2>&1; then
-			ditto -c -k --keepParent build/release.noindex/app/F13.app build/F13.zip
+			# Without --norsrc the archive holds ._ files, and the signature breaks for people who use plain unzip.
+			ditto -c -k --norsrc --keepParent build/release.noindex/app/F13.app build/F13.zip
+			unzip -q build/F13.zip -d build/release.noindex/unzipped
+			if ! codesign --verify --deep --strict build/release.noindex/unzipped/F13.app; then
+				rm build/F13.zip
+				echo "The signature does not survive unzip." >&2
+				exit 1
+			fi
 			echo "Ready: build/F13.zip"
 			exit 0
 		fi
