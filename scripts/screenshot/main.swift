@@ -94,8 +94,8 @@ MainActor.assumeIsolated {
         for (index, level) in [Logo.empty, Logo.waiting, Logo.full].enumerated() {
             let x = 290 + 155 * Double(index)
             Logo.drawKey(level, in: CGRect(x: x, y: 150, width: 120, height: 80), color: .black)
-            Logo.drawKey(level, in: CGRect(x: x + 46, y: 90.5, width: 27, height: 17), color: .black)
-            Logo.drawKey(level, in: CGRect(x: x + 46, y: 41.5, width: 27, height: 17), color: .white)
+            Logo.drawKey(level, in: CGRect(x: x + 48, y: 92, width: 24, height: 14), color: .black)
+            Logo.drawKey(level, in: CGRect(x: x + 48, y: 43, width: 24, height: 14), color: .white)
         }
     }, "logo.png")
 }

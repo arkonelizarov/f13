@@ -68,19 +68,20 @@ enum Logo {
         context.addPath(key(1.5))
         context.fillPath(using: .evenOdd)
         context.saveGState()
-        context.addPath(key(1.4))
+        // Reaches under the edge, so no thin line shows between them.
+        context.addPath(key(0.75))
         context.clip()
         context.fill(CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height * min(max(level, 0), 1)))
         context.restoreGState()
-        draw(in: rect.insetBy(dx: 4.2 * unit, dy: 4 * unit), color: color, blend: .xor)
+        draw(in: rect.insetBy(dx: 3.6 * unit, dy: 3.4 * unit), color: color, blend: .xor)
         context.endTransparencyLayer()
         context.restoreGState()
     }
 
     /// A template image, so macOS tints it for light and dark menu bars.
     static func menuBarImage(_ level: CGFloat) -> NSImage {
-        let image = NSImage(size: NSSize(width: 27, height: 18), flipped: false) { bounds in
-            drawKey(level, in: bounds.insetBy(dx: 0, dy: 0.5), color: .black)
+        let image = NSImage(size: NSSize(width: 24, height: 14), flipped: false) { bounds in
+            drawKey(level, in: bounds, color: .black)
             return true
         }
         image.isTemplate = true
