@@ -269,6 +269,32 @@ final class CoreTests: KeyTestCase {
         }
     }
 
+    /// Entries of other tools that F13 put aside are saved too, so they can be damaged as well.
+    private func saveAside(_ table: String, _ entries: [KeyMapping], chosen: [UInt64]) throws {
+        var saved: [String: Any] = ["chosen": chosen, "released": [], "lifted": [:], "earlier": [:]]
+        saved[table] = ["one": entries.flatMap { [$0.source, $0.target] }]
+        defaults.set(try JSONSerialization.data(withJSONObject: saved), forKey: "assignments")
+    }
+
+    func testDamagedEntriesPutAsideChangeNoKeys() throws {
+        let leftControl: UInt64 = 0x7_0000_00E0
+        // Set aside while a key is chosen: only from an offered key, or to F13 to F20.
+        try saveAside("lifted", [map(leftControl, escape), map(caps, escape), map(leftControl + 1, .f14)], chosen: [])
+        let keyboard = FakeKeyboard()
+        remapper(keyboard).apply()
+        XCTAssertEqual(Set(keyboard.mapping), [map(caps, escape), map(leftControl + 1, .f14)])
+
+        // The earlier job of a chosen key: only of an offered key, and never F13 to F20 or the key itself.
+        try saveAside("earlier", [map(leftControl, escape), map(caps, escape), map(rightCommand, .f14), map(rightOption, rightOption)],
+                      chosen: [caps, 18])
+        let other = FakeKeyboard()
+        let remapper = remapper(other)
+        remapper.apply()
+        XCTAssertEqual(other.mapping, [map(caps, .f18)])
+        XCTAssertTrue(remapper.release(.f18))
+        XCTAssertEqual(other.mapping, [map(caps, escape)])
+    }
+
     func testVersions() {
         XCTAssertLessThan(Version("0.1.9")!, Version("v0.1.10")!)
         XCTAssertEqual(Version("1.0"), Version("1"))

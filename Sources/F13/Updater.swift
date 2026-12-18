@@ -14,8 +14,12 @@ final class Updater {
     /// The next release gets this identifier, so this one must accept it too.
     nonisolated static let nextID = "co.superdone.f13"
     private let current = Version(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") ?? Version("0")!
-    /// Keeps no cache or cookies on the Mac.
-    private let session = URLSession(configuration: .ephemeral)
+    /// Keeps no cache or cookies on the Mac, and gives up on a download that takes longer than ten minutes.
+    private let session = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForResource = 600
+        return URLSession(configuration: configuration)
+    }()
     private var isRunning = false
     private var clearing: Task<Void, Never>?
     private var isEnabled: @MainActor () -> Bool = { false }
