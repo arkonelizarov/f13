@@ -12,6 +12,8 @@ final class Updater {
     private let team: String
     private let bundleID = Bundle.main.bundleIdentifier ?? ""
     private let current = Version(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") ?? Version("0")!
+    /// Keeps no cache or cookies on the Mac.
+    private let session = URLSession(configuration: .ephemeral)
     private var isRunning = false
     private var clearing: Task<Void, Never>?
     private var isEnabled: @MainActor () -> Bool = { false }
@@ -82,14 +84,16 @@ final class Updater {
 
     private func latestRelease() async throws -> Release {
         var request = URLRequest(url: URL(string: "https://api.github.com/repos/\(repository)/releases/latest")!)
-        // Otherwise an answer up to a minute old may come from the cache.
-        request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         return try Release(json: try await fetch(request, limit: 1_000_000))
     }
 
     nonisolated private func fetch(_ request: URLRequest, limit: Int) async throws -> Data {
-        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        var request = request
+        // Otherwise an answer up to a minute old may come from a cache.
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.httpShouldHandleCookies = false
+        let (bytes, response) = try await session.bytes(for: request)
         // Leaving early, for any reason, also ends the download.
         defer { bytes.task.cancel() }
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw UpdateError("GitHub did not answer.") }

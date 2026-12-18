@@ -33,13 +33,15 @@ class KeyTestCase: XCTestCase {
     fileprivate var defaults: UserDefaults!
     fileprivate var shared: [KeyMapping] = []
     fileprivate var capsLockTurnedOff = 0
-    private var suite = ""
+    /// A path as the name keeps the settings there, so the tests leave nothing in the user's own Preferences folder.
+    fileprivate var folder = URL(filePath: "/")
 
     override func setUp() async throws {
-        suite = "F13Tests-" + UUID().uuidString
-        defaults = UserDefaults(suiteName: suite)
+        folder = FileManager.default.temporaryDirectory.appending(path: "F13Tests-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defaults = UserDefaults(suiteName: folder.appending(path: "settings").path)
     }
-    override func tearDown() async throws { defaults.removePersistentDomain(forName: suite) }
+    override func tearDown() async throws { try FileManager.default.removeItem(at: folder) }
 
     fileprivate func system(_ keyboards: [FakeKeyboard], changedInSettings: [UInt64] = []) -> KeyboardSystem {
         KeyboardSystem(keyboards: { keyboards }, shared: { [unowned self] in MainActor.assumeIsolated { shared } },
