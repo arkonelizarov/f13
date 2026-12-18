@@ -4,9 +4,9 @@
 
 # F13
 
-**Turns the keys you never use into keys you can. For the Mac.**
+**Reassigns the keys you never use. For the Mac.**
 
-F13 is a free, open-source Mac app that reassigns keys you never use, like Caps Lock or right ⌘, so you can use them as shortcuts.
+F13 is a free, open-source Mac app that turns Caps Lock, right ⌘ and other spare keys into shortcut keys.
 
 ### [Download for Mac](https://github.com/arkonelizarov/f13/releases/latest/download/F13.zip)
 
