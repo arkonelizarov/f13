@@ -33,5 +33,8 @@ A minute after it starts, then every hour, and whenever auto-update is turned on
 is signed by the same team's Developer ID, notarized by Apple and newer. The check is repeated right before the app is
 replaced, once the window is closed or was left alone for five minutes. Without that setting F13 never goes online.
 
-The next release has the identifier `co.superdone.f13`, so this one accepts exactly two: its own and that one. Right before
-it installs the renamed app, it removes its own login item, because the renamed app cannot.
+## The old identifier
+
+Until it became `co.superdone.f13`, F13 was `com.arkonelizarov.f13`, which is another app to macOS. At the first start F13
+quits a copy with the old identifier and brings its settings over (`Move.swift`). The keys keep working meanwhile, because
+macOS holds the mapping and not the app.

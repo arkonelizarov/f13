@@ -9,10 +9,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var waiting: FunctionKey?
     @Published var message: String?
     /// Open F13 at login. Without it, macOS forgets the keys at restart.
-    /// Remembered, because the renamed F13 cannot ask macOS about this one's login item.
-    @Published var autoLaunch = true {
-        didSet { defaults.set(autoLaunch, forKey: "autoLaunch") }
-    }
+    @Published var autoLaunch = true
     /// Install new versions by itself. Turning it on checks at once.
     @Published var autoUpdate: Bool {
         didSet {
@@ -26,6 +23,8 @@ final class AppModel: ObservableObject {
 
     private static let refused = "macOS refused the change. Please try again."
     static let allowLogin = "Allow F13 in System Settings → General → Login Items."
+    /// After moving from a version that did not say whether Auto-launch was on.
+    static let askLogin = "Turn on Auto-launch to keep your keys after a restart."
     static let loginRefused = "Could not change Auto-launch."
     private let defaults: UserDefaults
     private let system: KeyboardSystem
@@ -59,9 +58,11 @@ final class AppModel: ObservableObject {
             defaults.set(true, forKey: "started")
             setAutoLaunch(true)
         }
-        // An update to the renamed F13 was cut off after the login item was removed.
-        if defaults.bool(forKey: "leftLogin") { takeLoginBack() }
         autoLaunch = loginItem.status() == .enabled
+        if defaults.bool(forKey: "askAutoLaunch") {
+            defaults.removeObject(forKey: "askAutoLaunch")
+            if !autoLaunch { message = Self.askLogin }
+        }
         refresh()
         watcher = KeyboardWatcher { [weak self] in self?.refresh(after: [1, 4]) }
         // Another tool may set its own keys at login, a little after F13.
@@ -71,8 +72,6 @@ final class AppModel: ObservableObject {
                 self?.refresh(after: [1, 5])
             }
         }
-        updater.onRename = { [weak self] in self?.leaveLogin() }
-        updater.onRenameFailed = { [weak self] in self?.takeLoginBack() }
         updater.onNote = { [weak self] in self?.updateNote = $0 }
         updater.start(isEnabled: { [weak self] in self?.autoUpdate ?? false }, canRestart: { [weak self] in self?.isUnused ?? false })
     }
@@ -182,23 +181,5 @@ final class AppModel: ObservableObject {
         message = isOn && status == .requiresApproval ? Self.allowLogin : Self.loginRefused
     }
 
-    /// The renamed F13 is another app to macOS and cannot remove this one's login item, so this one does it first.
-    func leaveLogin() {
-        let status = loginItem.status()
-        autoLaunch = status == .enabled
-        guard status == .enabled || status == .requiresApproval else { return }
-        defaults.set(status == .enabled, forKey: "leftLogin")
-        do { try loginItem.unregister() } catch {
-            // The old entry then opens the renamed F13, which is in the same place.
-            NSLog("F13 login item: %@", error.localizedDescription)
-        }
-    }
-
-    /// The renamed F13 was not installed after all.
-    func takeLoginBack() {
-        if defaults.bool(forKey: "leftLogin"), loginItem.status() != .enabled { setAutoLaunch(true) }
-        defaults.removeObject(forKey: "leftLogin")
-    }
-
-    private var loginMessage: Bool { message == Self.allowLogin || message == Self.loginRefused }
+    private var loginMessage: Bool { [Self.allowLogin, Self.askLogin, Self.loginRefused].contains(message) }
 }

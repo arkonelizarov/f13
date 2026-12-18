@@ -88,6 +88,7 @@ MainActor.assumeIsolated {
         model.release(.f13)
     }
     panel("login.png") { model, _ in model.message = AppModel.allowLogin }
+    panel("ask-login.png") { model, _ in model.message = AppModel.askLogin }
     panel("move.png", hovered: .update) { model, _ in model.updateNote = "Move F13 to Applications to update" }
     // Two keys on one, and the longest names.
     panel("long-names.png", keys: [(57, .f18), (54, .f18), (121, .f14), (76, .f16)])

@@ -1,8 +1,6 @@
 // Put your own values into Config/Local.xcconfig (not in git):
 //   DEVELOPMENT_TEAM = ABCDE12345
-//   F13_BUNDLE_ID = com.example.f13
 //   F13_UPDATE_REPOSITORY = your-name/your-repo
-F13_BUNDLE_ID = com.example.f13
 // GitHub repository to install updates from; empty turns updates off.
 F13_UPDATE_REPOSITORY =
 #include? "Local.xcconfig"

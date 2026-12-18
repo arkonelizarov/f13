@@ -1,4 +1,5 @@
 import Combine
+import F13Core
 import SwiftUI
 
 /// The menu bar icon and the window under it. SwiftUI's own `MenuBarExtra` cannot be opened by the app itself.
@@ -14,9 +15,23 @@ final class F13App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var lastClosed = ContinuousClock.now - .seconds(1)
 
     static func main() {
+        quitOldCopy()
+        Move.settings(to: .standard)
         NSApplication.shared.delegate = shared
         NSApplication.shared.setActivationPolicy(.accessory)
         NSApplication.shared.run()
+    }
+
+    /// A copy from before F13 got its new identifier counts as another app, so macOS would let both run.
+    private static func quitOldCopy() {
+        for app in NSRunningApplication.runningApplications(withBundleIdentifier: Move.oldID) {
+            app.terminate()
+            // Five seconds to end by itself, then one more after it was forced to.
+            for tenth in 0..<60 where kill(app.processIdentifier, 0) == 0 {
+                if tenth == 50 { app.forceTerminate() }
+                usleep(100_000)
+            }
+        }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

@@ -392,27 +392,6 @@ final class AppModelTests: KeyTestCase {
         XCTAssertNil(model.message)
     }
 
-    func testTheLoginItemIsLeftToTheRenamedF13AndTakenBack() {
-        var status = SMAppService.Status.enabled
-        let item = LoginItem(status: { status }, register: { status = .enabled }, unregister: { status = .notRegistered })
-        let model = AppModel(defaults: defaults, system: system([]), loginItem: item)
-        model.leaveLogin()
-        XCTAssertEqual(status, .notRegistered)
-        XCTAssertEqual(defaults.object(forKey: "autoLaunch") as? Bool, true, "the renamed F13 reads this")
-        model.takeLoginBack()
-        XCTAssertEqual(status, .enabled)
-        XCTAssertNil(defaults.object(forKey: "leftLogin"))
-
-        // Turned off by the user, here or in System Settings: it stays off.
-        for off in [SMAppService.Status.notRegistered, .requiresApproval] {
-            status = off
-            model.leaveLogin()
-            XCTAssertEqual(defaults.object(forKey: "autoLaunch") as? Bool, false)
-            model.takeLoginBack()
-            XCTAssertEqual(status, .notRegistered)
-        }
-    }
-
     func testAnUpdateWaitsUntilF13IsNotInUse() {
         let model = model(FakeKeyboard())
         XCTAssertTrue(model.isUnused)
@@ -482,5 +461,74 @@ final class ReleaseTests: XCTestCase {
             XCTAssertEqual(Release.version(of: app), Version(version))
             XCTAssertEqual(Release.identifier(of: app), "id" + version)
         }
+    }
+}
+
+/// F13 got a new identifier. Nothing the user chose may be lost on the way.
+final class MoveTests: KeyTestCase {
+    private var old = ""
+    override func setUp() async throws {
+        try await super.setUp()
+        old = "F13Tests-old-" + UUID().uuidString
+    }
+    override func tearDown() async throws {
+        defaults.removePersistentDomain(forName: old)
+        try await super.tearDown()
+    }
+
+    func testKeysAreRecognisedAsOwnAndNeverStopWorking() {
+        let keyboard = FakeKeyboard([map(rightOption, escape)])
+        let before = Remapper(defaults: UserDefaults(suiteName: old)!, system: system([keyboard]))
+        _ = before.assign(caps, to: .f18)
+        let mapping = keyboard.mapping, writes = keyboard.writes
+
+        Move.settings(from: old, to: defaults)
+        let after = remapper(keyboard)
+        after.apply()
+        XCTAssertEqual(after.inUse, [.f18: [caps]])
+        XCTAssertEqual(keyboard.mapping, mapping)
+        XCTAssertEqual(keyboard.writes, writes, "the keyboard is not touched at all")
+        XCTAssertTrue(after.release(.f18))
+        XCTAssertEqual(keyboard.mapping, [map(rightOption, escape)], "only its own key is taken back")
+
+        let restarted = FakeKeyboard(id: "restarted")
+        remapper(restarted).apply()
+        XCTAssertEqual(restarted.mapping, [])
+    }
+
+    func testSwitchesComeAlongOnceAndOldSettingsGo() {
+        UserDefaults(suiteName: old)!.set(false, forKey: "autoUpdate")
+        UserDefaults(suiteName: old)!.set(false, forKey: "autoLaunch")
+        Move.settings(from: old, to: defaults)
+        XCTAssertEqual(defaults.object(forKey: "autoUpdate") as? Bool, false)
+        XCTAssertTrue(defaults.bool(forKey: "started"), "Auto-launch that was off is not turned on")
+        XCTAssertFalse(defaults.bool(forKey: "askAutoLaunch"))
+        XCTAssertNil(defaults.persistentDomain(forName: old)?["autoUpdate"])
+
+        // Settings of an old copy that was opened again do not win over the new ones.
+        UserDefaults(suiteName: old)!.set(true, forKey: "autoUpdate")
+        Move.settings(from: old, to: defaults)
+        XCTAssertEqual(defaults.object(forKey: "autoUpdate") as? Bool, false)
+    }
+
+    func testAutoLaunchThatWasOnIsTurnedOnAgain() {
+        UserDefaults(suiteName: old)!.set(true, forKey: "autoLaunch")
+        UserDefaults(suiteName: old)!.set(true, forKey: "started")
+        Move.settings(from: old, to: defaults)
+        XCTAssertFalse(defaults.bool(forKey: "started"))
+    }
+
+    func testAMoveThatWasCutOffIsDoneAgain() {
+        UserDefaults(suiteName: old)!.set(false, forKey: "autoUpdate")
+        defaults.set(true, forKey: "autoUpdate")   // half done: "moved" is missing
+        Move.settings(from: old, to: defaults)
+        XCTAssertEqual(defaults.object(forKey: "autoUpdate") as? Bool, false)
+        XCTAssertTrue(defaults.bool(forKey: "askAutoLaunch"), "the old version did not say")
+    }
+
+    func testWithoutOldSettingsNothingHappens() {
+        Move.settings(from: old, to: defaults)
+        XCTAssertNil(defaults.object(forKey: "moved"))
+        XCTAssertNil(defaults.object(forKey: "started"))
     }
 }

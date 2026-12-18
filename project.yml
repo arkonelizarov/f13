@@ -34,7 +34,7 @@ targets:
         LSUIElement: true
         F13Team: $(DEVELOPMENT_TEAM)
         F13UpdateRepository: $(F13_UPDATE_REPOSITORY)
-    settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: $(F13_BUNDLE_ID) } }
+    settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: co.superdone.f13 } }
   F13CoreTests:
     type: bundle.unit-test
     platform: macOS
