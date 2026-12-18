@@ -32,7 +32,7 @@ final class AppModel: ObservableObject {
     private let capture = KeyCapture()
     private var watcher: KeyboardWatcher?
     private var taking: Task<Void, Never>?
-    private(set) var isOpen = false
+    @Published private(set) var isOpen = false
     /// Closes the window, for Escape.
     var closeWindow: () -> Void = {}
     private var lastUsed = ContinuousClock.now
