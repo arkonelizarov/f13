@@ -24,8 +24,8 @@ final class AppModel: ObservableObject {
     }
     /// What the updater is doing right now, if anything.
     @Published private(set) var updateNote: String?
-    /// False in copies that were built without a place to get updates from.
-    let canUpdate: Bool
+    /// While the window is open, an update waits.
+    var isOpen = false
 
     private let defaults: UserDefaults
     private let remapper: Remapper
@@ -43,7 +43,6 @@ final class AppModel: ObservableObject {
         assignments = remapper.assignments
         autoLaunch = defaults.object(forKey: "autoLaunch") as? Bool ?? true
         autoUpdate = defaults.object(forKey: "autoUpdate") as? Bool ?? true
-        canUpdate = !info("F13UpdateRepository").isEmpty && !info("F13Team").isEmpty
         updater = Updater(repository: info("F13UpdateRepository"), team: info("F13Team"))
     }
 
@@ -60,7 +59,7 @@ final class AppModel: ObservableObject {
             }
         }
         updater.onNote = { [weak self] in self?.updateNote = $0 }
-        updater.start(isEnabled: { [weak self] in self?.autoUpdate ?? false }, canRestart: { [weak self] in self?.waiting == nil })
+        updater.start(isEnabled: { [weak self] in self?.autoUpdate ?? false }, canRestart: { [weak self] in self?.isOpen == false })
     }
 
     /// Puts the keys in place wherever they are missing.

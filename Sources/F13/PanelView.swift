@@ -52,11 +52,9 @@ struct PanelView: View {
                 .overlay(alignment: .trailing) { tip }
             IconToggle(isOn: $model.autoLaunch, icon: "play.circle", name: "Auto-launch")
                 .onHover { hover(.launch, $0) }
-            if model.canUpdate {
-                IconToggle(isOn: $model.autoUpdate, icon: "checkmark.icloud", name: "Auto-update")
-                    .accessibilityHint("Version \(version)")
-                    .onHover { hover(.update, $0) }
-            }
+            IconToggle(isOn: $model.autoUpdate, icon: "checkmark.icloud", name: "Auto-update")
+                .accessibilityHint("Version \(version)")
+                .onHover { hover(.update, $0) }
             Button { NSApp.terminate(nil) } label: { Image(systemName: "power") }
                 .buttonStyle(.borderless)
                 .foregroundStyle(.secondary)
@@ -85,7 +83,7 @@ struct PanelView: View {
 
     private var tipText: String? {
         switch hovered {
-        case .launch: model.autoLaunch ? "Auto-launch on" : "Off: keys reset at restart"
+        case .launch: "Auto-launch \(model.autoLaunch ? "on" : "off")"
         case .update where model.autoUpdate && model.updateNote != nil: model.updateNote
         case .update: "Auto-update \(model.autoUpdate ? "on" : "off") · \(version)"
         case .quit: "Quit"

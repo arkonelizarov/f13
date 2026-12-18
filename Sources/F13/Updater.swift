@@ -48,7 +48,7 @@ final class Updater {
                 onNote("Updating to \(release.version)…")
                 let app = try await download(release)
                 try verify(app, version: release.version)
-                // Never while waiting for a key, and not if auto-update was turned off meanwhile.
+                // Never while the window is open, and not if auto-update was turned off meanwhile.
                 while isEnabled(), !canRestart() { try await Task.sleep(for: .seconds(1)) }
                 if isEnabled() { try install(app) } else { try? FileManager.default.removeItem(at: app.deletingLastPathComponent()) }
                 onNote(nil)

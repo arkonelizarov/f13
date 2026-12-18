@@ -34,6 +34,7 @@ That's all. One small window in the menu bar. No permissions, and nothing you ty
 - Good keys to give away: Caps Lock, right ⌘ and right ⌥.
 - F14 and F15 may also change the screen brightness.
 - Key mappings from other tools are kept.
+- If you quit F13, your keys stay as they are until the next restart. To remove F13, click the crosses first, then quit it and delete the app.
 
 F13 needs a Mac with Apple silicon and macOS 14 or later.
 

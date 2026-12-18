@@ -7,8 +7,14 @@ struct F13App: App {
     var body: some Scene {
         MenuBarExtra {
             PanelView(model: delegate.model)
-                .onAppear { delegate.model.refresh() }
-                .onDisappear { delegate.model.cancel() }
+                .onAppear {
+                    delegate.model.isOpen = true
+                    delegate.model.refresh()
+                }
+                .onDisappear {
+                    delegate.model.isOpen = false
+                    delegate.model.cancel()
+                }
                 // Clicking elsewhere takes the keyboard away from the window, so it can no longer wait for a key.
                 .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in delegate.model.cancel() }
         } label: {
