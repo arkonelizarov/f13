@@ -11,6 +11,8 @@ final class Updater {
     private let repository: String
     private let team: String
     private let bundleID = Bundle.main.bundleIdentifier ?? ""
+    /// The next release gets this identifier, so this one must accept it too.
+    nonisolated static let nextID = "co.superdone.f13"
     private let current = Version(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") ?? Version("0")!
     private var isRunning = false
     private var clearing: Task<Void, Never>?
@@ -18,6 +20,9 @@ final class Updater {
     private var canRestart: @MainActor () -> Bool = { false }
     /// What the updater is doing, in a few words, or nil when there is nothing to say.
     var onNote: (String?) -> Void = { _ in }
+    /// Called right before a renamed copy replaces this one, and if that failed.
+    var onRename: () -> Void = {}
+    var onRenameFailed: () -> Void = {}
 
     init(repository: String, team: String) {
         self.repository = repository
@@ -115,12 +120,12 @@ final class Updater {
         return app
     }
 
-    /// Same identifier, same team, Developer ID, notarized, every nested part intact, and the version
+    /// This identifier or the next one, same team, Developer ID, notarized, every nested part intact, and the version
     /// the release promised.
     nonisolated func verify(_ app: URL, version: Version) async throws {
         var code: SecStaticCode?
         var requirement: SecRequirement?
-        let text = "anchor apple generic and identifier \"\(bundleID)\" and certificate leaf[subject.OU] = \"\(team)\""
+        let text = "anchor apple generic and (identifier \"\(bundleID)\" or identifier \"\(Self.nextID)\") and certificate leaf[subject.OU] = \"\(team)\""
             + " and certificate 1[field.1.2.840.113635.100.6.2.6] exists and notarized"
         guard SecStaticCodeCreateWithPath(app as CFURL, [], &code) == errSecSuccess, let code,
               SecRequirementCreateWithString(text as CFString, [], &requirement) == errSecSuccess, let requirement else {
@@ -136,7 +141,14 @@ final class Updater {
     /// Swaps the app in place and opens the new copy quietly, once this one is gone.
     private func install(_ app: URL) throws {
         let installed = Bundle.main.bundleURL
-        _ = try FileManager.default.replaceItemAt(installed, withItemAt: app)
+        let isRenamed = bundleID != Self.nextID && Release.identifier(of: app) == Self.nextID
+        if isRenamed { onRename() }
+        do {
+            _ = try FileManager.default.replaceItemAt(installed, withItemAt: app)
+        } catch {
+            if isRenamed { onRenameFailed() }
+            throw error
+        }
         let reopen = Process()
         reopen.executableURL = URL(filePath: "/bin/sh")
         reopen.arguments = ["-c", "while /bin/kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; /usr/bin/open -g \"$0\" --args \"$2\"",

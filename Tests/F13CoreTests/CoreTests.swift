@@ -392,6 +392,27 @@ final class AppModelTests: KeyTestCase {
         XCTAssertNil(model.message)
     }
 
+    func testTheLoginItemIsLeftToTheRenamedF13AndTakenBack() {
+        var status = SMAppService.Status.enabled
+        let item = LoginItem(status: { status }, register: { status = .enabled }, unregister: { status = .notRegistered })
+        let model = AppModel(defaults: defaults, system: system([]), loginItem: item)
+        model.leaveLogin()
+        XCTAssertEqual(status, .notRegistered)
+        XCTAssertEqual(defaults.object(forKey: "autoLaunch") as? Bool, true, "the renamed F13 reads this")
+        model.takeLoginBack()
+        XCTAssertEqual(status, .enabled)
+        XCTAssertNil(defaults.object(forKey: "leftLogin"))
+
+        // Turned off by the user, here or in System Settings: it stays off.
+        for off in [SMAppService.Status.notRegistered, .requiresApproval] {
+            status = off
+            model.leaveLogin()
+            XCTAssertEqual(defaults.object(forKey: "autoLaunch") as? Bool, false)
+            model.takeLoginBack()
+            XCTAssertEqual(status, .notRegistered)
+        }
+    }
+
     func testAnUpdateWaitsUntilF13IsNotInUse() {
         let model = model(FakeKeyboard())
         XCTAssertTrue(model.isUnused)
@@ -456,9 +477,10 @@ final class ReleaseTests: XCTestCase {
         try FileManager.default.createDirectory(at: app.appending(path: "Contents"), withIntermediateDirectories: true)
         XCTAssertNil(Release.version(of: app))
         for version in ["0.2.0", "0.1.0"] {
-            let info = try PropertyListSerialization.data(fromPropertyList: ["CFBundleShortVersionString": version], format: .xml, options: 0)
+            let info = try PropertyListSerialization.data(fromPropertyList: ["CFBundleShortVersionString": version, "CFBundleIdentifier": "id" + version], format: .xml, options: 0)
             try info.write(to: app.appending(path: "Contents/Info.plist"))
             XCTAssertEqual(Release.version(of: app), Version(version))
+            XCTAssertEqual(Release.identifier(of: app), "id" + version)
         }
     }
 }

@@ -32,3 +32,6 @@ A minute after it starts, then every hour, and whenever auto-update is turned on
 `F13_UPDATE_REPOSITORY`. It downloads `F13.zip`, never more than the size the release names, and installs it only if the app
 is signed by the same team's Developer ID, notarized by Apple and newer. The check is repeated right before the app is
 replaced, once the window is closed or was left alone for five minutes. Without that setting F13 never goes online.
+
+The next release has the identifier `co.superdone.f13`, so this one accepts exactly two: its own and that one. Right before
+it installs the renamed app, it removes its own login item, because the renamed app cannot.

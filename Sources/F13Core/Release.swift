@@ -31,11 +31,14 @@ public struct Release: Equatable, Sendable {
         size = asset.size
     }
 
+    public static func version(of app: URL) -> Version? { text("CFBundleShortVersionString", of: app).flatMap(Version.init) }
+    public static func identifier(of app: URL) -> String? { text("CFBundleIdentifier", of: app) }
+
     /// Read from the disk every time. `Bundle` remembers its first answer for a path.
-    public static func version(of app: URL) -> Version? {
+    private static func text(_ key: String, of app: URL) -> String? {
         guard let data = try? Data(contentsOf: app.appending(path: "Contents/Info.plist")),
               let info = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else { return nil }
-        return (info["CFBundleShortVersionString"] as? String).flatMap(Version.init)
+        return info[key] as? String
     }
 }
 
