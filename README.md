@@ -6,7 +6,7 @@
 
 **Turns the keys you never use into keys you can. For the Mac.**
 
-Make Caps Lock an extra function key, and use it as a shortcut in any app.
+F13 is a free, open-source Mac app that turns Caps Lock and other keys you rarely use into F13 to F20, extra function keys for your own shortcuts.
 
 ### [Download for Mac](https://github.com/arkonelizarov/f13/releases/latest/download/F13.zip)
 
@@ -28,7 +28,7 @@ That's all. One small window in the menu bar, and you can switch off both auto-l
 
 1. [Download F13](https://github.com/arkonelizarov/f13/releases/latest/download/F13.zip), move it to Applications and open it.
 2. Click a key in the window, then press the one to give away.
-3. Choose the new key as a shortcut in any app.
+3. Use the new key wherever an app lets you choose a shortcut.
 
 ## Good to know
 
@@ -38,6 +38,26 @@ That's all. One small window in the menu bar, and you can switch off both auto-l
 - If you quit F13, your keys stay as they are until you restart the Mac or reconnect the keyboard. To remove F13, click the crosses first, then quit it and delete the app. Only a small settings file stays in `~/Library/Preferences`.
 
 F13 needs a Mac with Apple silicon and macOS 14 or later.
+
+## Questions
+
+**What are F13 to F20 good for?**
+Shortcuts of your own. Few apps use these keys, so they rarely clash with anything: open an app, start dictation, mute yourself in a call.
+
+**Which keys can I give away?**
+Caps Lock, right ⌘, ⌥, ⇧ and ⌃, Home, End, Page Up, Page Down, forward delete, and a few more found on large keyboards. Letters, digits and the other keys you type with stay as they are.
+
+**What does it cost?**
+Nothing. There is no trial, no subscription and no account.
+
+**Does it work without the internet?**
+Yes. F13 goes online only to ask GitHub for new versions, and you can turn that off.
+
+**Does it see what I type?**
+No. It notices a key only in its own window, while you choose one. macOS does the swap itself, so F13 needs no special permission.
+
+**Why does it stop at F20?**
+Because macOS does. Keyboards can send F21 to F24, but Mac apps never see them.
 
 ---
 
