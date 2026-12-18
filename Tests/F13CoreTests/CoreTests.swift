@@ -407,6 +407,28 @@ final class AppModelTests: KeyTestCase {
         XCTAssertTrue(model.isUnused)
     }
 
+    func testNothingIsInstalledIfF13IsUsedOrTurnedOffDuringTheLastCheck() async throws {
+        let updater = Updater(repository: "example/example", team: "ABCDE12345")
+        var isOn = true, isUnused = true, checks = 0, installs = 0
+        updater.allow(isEnabled: { isOn }, canRestart: { isUnused })
+
+        // The window opens during the check and closes a moment later: checked again, then installed.
+        try await updater.whenUnused(check: {
+            checks += 1
+            if checks == 1 {
+                isUnused = false
+                Task { try? await Task.sleep(for: .milliseconds(200)); isUnused = true }
+            }
+        }, install: {
+            XCTAssertTrue(isUnused)
+            installs += 1
+        })
+        XCTAssertEqual([checks, installs], [2, 1])
+
+        try await updater.whenUnused(check: { isOn = false }, install: { installs += 1 })
+        XCTAssertEqual(installs, 1, "turned off during the check")
+    }
+
     func testAnUpdateSignedBySomeoneElseIsRejected() async {
         let updater = Updater(repository: "example/example", team: "ABCDE12345")
         for path in ["/System/Applications/Calculator.app", "/nowhere/F13.app"] {

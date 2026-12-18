@@ -28,8 +28,7 @@ final class Updater {
 
     /// Checks a minute after launch and then every hour, while `isEnabled` says so.
     func start(isEnabled: @escaping @MainActor () -> Bool, canRestart: @escaping @MainActor () -> Bool) {
-        self.isEnabled = isEnabled
-        self.canRestart = canRestart
+        allow(isEnabled: isEnabled, canRestart: canRestart)
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(60))
             while let self {
@@ -37,6 +36,11 @@ final class Updater {
                 try? await Task.sleep(for: .seconds(3600))
             }
         }
+    }
+
+    func allow(isEnabled: @escaping @MainActor () -> Bool, canRestart: @escaping @MainActor () -> Bool) {
+        self.isEnabled = isEnabled
+        self.canRestart = canRestart
     }
 
     /// Looks for a newer release right now and installs it.
@@ -59,13 +63,7 @@ final class Updater {
                 onNote("Updating to \(release.version)…")
                 let app = try await download(release, to: folder)
                 try await verify(app, version: release.version)
-                // Not while F13 is in use, and not if auto-update was turned off meanwhile.
-                while isEnabled(), !canRestart() { try await Task.sleep(for: .seconds(1)) }
-                if isEnabled() {
-                    // Once more, because the wait may have been long.
-                    try await verify(app, version: release.version)
-                    try install(app)
-                }
+                try await whenUnused(check: { try await verify(app, version: release.version) }, install: { try install(app) })
                 onNote(nil)
                 return
             }
@@ -79,6 +77,19 @@ final class Updater {
         clearing = Task { [weak self] in
             try? await Task.sleep(for: .seconds(4))
             if !Task.isCancelled { self?.onNote(nil) }
+        }
+    }
+
+    /// Installs once F13 is not in use, or not at all if auto-update is turned off meanwhile.
+    func whenUnused(check: () async throws -> Void, install: () throws -> Void) async throws {
+        while isEnabled() {
+            if canRestart() {
+                // Once more, because the wait may have been long: what is installed must be what was checked.
+                try await check()
+                // That took a moment too, and someone may have opened the window or turned auto-update off.
+                if isEnabled(), canRestart() { return try install() }
+            }
+            try await Task.sleep(for: .seconds(1))
         }
     }
 
