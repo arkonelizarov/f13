@@ -39,17 +39,17 @@ flowchart LR
 | Data | Where | Who reads it |
 | --- | --- | --- |
 | Chosen keys, other tools' entries that were put aside, switches | `~/Library/Preferences/co.superdone.f13.plist` | F13 |
-| Saved keys that could not be read, kept as they were | `damagedAssignments` in the same file | Nobody; for a person to look at |
+| Saved keys that could not be read, kept as they were | `damagedAssignments1` and so on in the same file | Nobody; for a person to look at |
 | An update on its way | `F13-update-…` in the temporary folder, removed afterwards | F13 |
 
-**Network.** Only GitHub, and only with auto-update on: `api.github.com` for the latest release, then the address of its
-`F13.zip`.
+**Network.** Only GitHub, and only with auto-update on: `github.com/…/releases/latest`, whose redirect names the version, then the
+`F13.zip` of that version. `api.github.com` is not used: it allows 60 questions an hour from one internet address.
 
 **What F13 does not trust, and where it is checked**
 
 | From outside | Checked in |
 | --- | --- |
-| GitHub's answer | `Release.swift`: size, version, https |
+| GitHub's answer | `Release.swift`: address, version, size. `Updater`: only https |
 | The downloaded archive | `Unpack.swift`: size, time, only readable folders, the app is no link. `Updater.verify`: signature, team, identifier, notarization, version |
 | Saved settings | `Remapper.init`, `Assignments.dropUnknownKeys`; damage is mentioned once in the window |
 | Mappings of other tools | `SystemKeyboard.parse`, then kept as they are |
@@ -79,7 +79,7 @@ background process that sees key presses; macOS itself does the swap.
 ## Updates
 
 A minute after it starts, then every hour, and whenever auto-update is turned on, F13 asks GitHub for the latest release of
-`F13_UPDATE_REPOSITORY`. It downloads `F13.zip`, never more than the size the release names, unpacks at most 50 MB, and
+`F13_UPDATE_REPOSITORY`. It downloads `F13.zip`, never more than the size GitHub promised, unpacks at most 50 MB, and
 installs it only if the app is signed by the same team's Developer ID, notarized by Apple and newer. The check is repeated
 right before the app is replaced, once the window is closed or was left alone for five minutes. Without that setting F13
 never goes online.

@@ -113,27 +113,41 @@ final class Updater {
     }
 
     private func latestRelease() async throws -> Release {
-        var request = URLRequest(url: URL(string: "https://api.github.com/repos/\(repository)/releases/latest")!)
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        return try Release(json: try await fetch(request, limit: 1_000_000))
+        guard let url = Release.latest(of: repository) else { throw UpdateError("The repository has no address.") }
+        var request = URLRequest(url: url)
+        request.httpMethod = "HEAD"
+        let (bytes, response) = try await ask(request, following: false)
+        bytes.task.cancel()
+        guard response.statusCode == 302, let location = response.value(forHTTPHeaderField: "Location") else {
+            throw UpdateError("GitHub did not answer.")
+        }
+        return try Release(location: location, repository: repository)
     }
 
-    nonisolated private func fetch(_ request: URLRequest, limit: Int) async throws -> Data {
+    nonisolated private func ask(_ request: URLRequest, following: Bool) async throws -> (URLSession.AsyncBytes, HTTPURLResponse) {
         var request = request
         // Otherwise an answer up to a minute old may come from a cache.
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.httpShouldHandleCookies = false
-        let (bytes, response) = try await session.bytes(for: request)
-        // Leaving early, for any reason, also ends the download.
-        defer { bytes.task.cancel() }
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw UpdateError("GitHub did not answer.") }
-        return try await Data(bytes, limit: limit)
+        // Packed for the way, the download would have another size than the one promised.
+        request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        let (bytes, response) = try await session.bytes(for: request, delegate: Redirects(areFollowed: following))
+        guard let response = response as? HTTPURLResponse else {
+            bytes.task.cancel()
+            throw UpdateError("GitHub did not answer.")
+        }
+        return (bytes, response)
     }
 
     /// Off the main thread, like `verify`: both take a while.
-    nonisolated private func download(_ release: Release, to folder: URL) async throws -> URL {
-        let zip = try await fetch(URLRequest(url: release.zip), limit: release.size)
-        guard zip.count == release.size else { throw UpdateError("The download failed.") }
+    nonisolated func download(_ release: Release, to folder: URL) async throws -> URL {
+        let (bytes, response) = try await ask(URLRequest(url: release.zip), following: true)
+        // Leaving early, for any reason, also ends the download.
+        defer { bytes.task.cancel() }
+        guard response.statusCode == 200 else { throw UpdateError("GitHub did not answer.") }
+        let size = try Release.size(promised: response.expectedContentLength)
+        let zip = try await Data(bytes, limit: size)
+        guard zip.count == size else { throw UpdateError("The download failed.") }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let file = folder.appending(path: "F13.zip")
         try zip.write(to: file)
@@ -168,5 +182,16 @@ final class Updater {
         reopen.executableURL = URL(filePath: "/bin/sh")
         reopen.arguments = ["-c", Reopen.script(), installed.path, String(ProcessInfo.processInfo.processIdentifier), Self.quietly]
         try reopen.run()
+    }
+}
+
+/// The address of the newest release is only read, so its redirect is not followed. The download may move, but only to https.
+private final class Redirects: NSObject, URLSessionTaskDelegate {
+    private let areFollowed: Bool
+    init(areFollowed: Bool) { self.areFollowed = areFollowed }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest) async -> URLRequest? {
+        areFollowed && request.url?.scheme == "https" ? request : nil
     }
 }

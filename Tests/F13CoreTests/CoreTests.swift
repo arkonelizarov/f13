@@ -314,17 +314,18 @@ final class CoreTests: KeyTestCase {
             let first = remapper(FakeKeyboard())
             XCTAssertTrue(first.foundDamage)
             XCTAssertTrue(first.assign(caps, to: .f18))
-            XCTAssertEqual(defaults.data(forKey: "damagedAssignments"), damaged)
             XCTAssertFalse(remapper(FakeKeyboard()).foundDamage, "said once")
-            XCTAssertEqual(defaults.data(forKey: "damagedAssignments"), damaged, "still there")
         }
+        XCTAssertEqual(defaults.data(forKey: "damagedAssignments1"), Data("{".utf8), "not overwritten by the next one")
+        XCTAssertEqual(defaults.data(forKey: "damagedAssignments2"), try JSONEncoder().encode(bad))
+        XCTAssertNil(defaults.object(forKey: "damagedAssignments3"))
     }
 
     func testSettingsThatAreFineOrMissingAreNotCalledDamaged() {
         XCTAssertFalse(remapper(FakeKeyboard()).foundDamage)
         _ = remapper(FakeKeyboard()).assign(caps, to: .f18)
         XCTAssertFalse(remapper(FakeKeyboard()).foundDamage)
-        XCTAssertNil(defaults.object(forKey: "damagedAssignments"))
+        XCTAssertNil(defaults.object(forKey: "damagedAssignments1"))
     }
 
     func testSettingsOfVersion010AreRead() {
@@ -566,34 +567,45 @@ final class AppModelTests: KeyTestCase {
 }
 
 final class ReleaseTests: XCTestCase {
-    private func release(tag: String = "v0.2.0", name: String = "F13.zip", size: Int = 900_000,
-                         url: String = "https://github.com/a/b/F13.zip") throws -> Release {
-        try Release(json: Data(#"{"tag_name":"\#(tag)","assets":[{"name":"\#(name)","size":\#(size),"browser_download_url":"\#(url)"}]}"#.utf8))
+    private let page = "https://github.com/a/b/releases/"
+
+    func testReadsTheNewestRelease() throws {
+        XCTAssertEqual(Release.latest(of: "a/b")?.absoluteString, page + "latest")
+        let release = try Release(location: page + "tag/v0.2.10", repository: "a/b")
+        XCTAssertEqual(release.version, Version("0.2.10"))
+        XCTAssertEqual(release.zip.absoluteString, page + "download/v0.2.10/F13.zip")
     }
 
-    func testReadsARelease() throws {
-        let good = try release()
-        XCTAssertEqual(good.version, Version("0.2.0"))
-        XCTAssertEqual(good.size, 900_000)
+    func testRefusesAnyOtherAddress() {
+        let addresses = [
+            "", "/a/b/releases/tag/v0.2.0", page, page + "latest",
+            "http://github.com/a/b/releases/tag/v0.2.0",
+            "https://github.com.example.com/a/b/releases/tag/v0.2.0", "https://example.com/a/b/releases/tag/v0.2.0",
+            "https://github.com@example.com/a/b/releases/tag/v0.2.0", "https://github.com:444/a/b/releases/tag/v0.2.0",
+            "https://github.com/x/b/releases/tag/v0.2.0", "https://github.com/a/x/releases/tag/v0.2.0",
+            "https://github.com/x/../a/b/releases/tag/v0.2.0",
+        ]
+        let versions = ["", "0.2.0", "v", "vv0.2.0", "v0.2", "v0.2.0.1", "v0.2.x", "v0.2.+1", "v0.2.-1", "v0.02.0", "v0.2.0-beta", "v0.2.0/",
+                        "v0.2.0/more", "v0.2.0?x=1", "v0.2.0#x", "v0.2.0 ", "v0.2.0\n", "v0.2.0/../v0.3.0", "v0.2.0, " + page + "tag/v0.3.0"]
+        for address in addresses + versions.map({ page + "tag/" + $0 }) {
+            XCTAssertThrowsError(try Release(location: address, repository: "a/b"), address)
+        }
     }
 
-    func testRefusesWhatIsNotF13() {
-        XCTAssertThrowsError(try release(tag: "latest"))
-        XCTAssertThrowsError(try release(name: "Other.zip"))
-        XCTAssertThrowsError(try release(url: "http://github.com/a/b/F13.zip"))
-        XCTAssertThrowsError(try release(size: 0))
-        XCTAssertThrowsError(try release(size: Release.maxSize + 1))
-        XCTAssertThrowsError(try Release(json: Data("<html>".utf8)))
+    func testRefusesAWrongSize() throws {
+        XCTAssertEqual(try Release.size(promised: 1), 1)
+        XCTAssertEqual(try Release.size(promised: Int64(Release.maxSize)), Release.maxSize)
+        for size in [-1, 0, Int64(Release.maxSize) + 1, .max] { XCTAssertThrowsError(try Release.size(promised: size)) }
     }
 
-    /// Any answer is either a release within the limits or refused.
-    func testRandomAnswersAreReadOrRefused() {
-        let good = Data(#"{"tag_name":"v0.2.0","assets":[{"name":"F13.zip","size":900000,"browser_download_url":"https://github.com/a/b/F13.zip"}]}"#.utf8)
+    /// Any address either names a version of this repository or is refused.
+    func testRandomAddressesAreReadOrRefused() {
         var random = Random.fresh()
         for _ in 0..<5000 {
-            guard let release = try? Release(json: random.damage(good)) else { continue }
-            XCTAssertTrue((1...Release.maxSize).contains(release.size), random.note)
-            XCTAssertEqual(release.zip.scheme, "https", random.note)
+            let address = String(decoding: random.damage(Data((page + "tag/v0.12.3").utf8)), as: UTF8.self)
+            guard let release = try? Release(location: address, repository: "a/b") else { continue }
+            XCTAssertEqual(address, page + "tag/v\(release.version)", random.note)
+            XCTAssertEqual(release.zip.absoluteString, page + "download/v\(release.version)/F13.zip", random.note)
         }
     }
 
@@ -659,8 +671,14 @@ private struct Random: RandomNumberGenerator {
 
 /// GitHub, without the network.
 private final class FakeGitHub: URLProtocol {
-    enum Answer { case data(Data), cutOff(Data), offline }
+    enum Answer {
+        case offline
+        case moved(String, status: Int = 302)
+        case file(Data, length: Int?, isCutOff: Bool = false)
+        case status(Int)
+    }
     nonisolated(unsafe) static var answers: [String: Answer] = [:]
+    nonisolated(unsafe) static var asked: [String] = []
 
     static var network: URLSessionConfiguration {
         let configuration = Updater.network
@@ -673,19 +691,31 @@ private final class FakeGitHub: URLProtocol {
     override func stopLoading() {}
     override func startLoading() {
         let url = request.url!
-        func send(_ data: Data) {
-            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: data)
+        Self.asked.append("\(request.httpMethod!) \(url.absoluteString)")
+        func answer(_ status: Int, _ headers: [String: String] = [:]) -> HTTPURLResponse {
+            HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers)!
         }
-        switch Self.answers[url.lastPathComponent] ?? .offline {
-        case .data(let data):
-            send(data)
-            client?.urlProtocolDidFinishLoading(self)
-        case .cutOff(let data):
-            send(data)
-            client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
+        switch Self.answers[url.absoluteString] ?? .offline {
         case .offline:
             client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+        case .moved(let address, let status):
+            let response = answer(status, ["Location": address])
+            if (300..<400).contains(status), let next = URL(string: address) {
+                client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: next), redirectResponse: response)
+            }
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocolDidFinishLoading(self)
+        case .file(let data, let length, let isCutOff):
+            client?.urlProtocol(self, didReceive: answer(200, length.map { ["Content-Length": String($0)] } ?? [:]), cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            if isCutOff {
+                client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
+            } else {
+                client?.urlProtocolDidFinishLoading(self)
+            }
+        case .status(let status):
+            client?.urlProtocol(self, didReceive: answer(status), cacheStoragePolicy: .notAllowed)
+            client?.urlProtocolDidFinishLoading(self)
         }
     }
 }
@@ -742,10 +772,9 @@ final class UpdateTests: XCTestCase {
         updater.allow(isEnabled: { true }, canRestart: { true })
         return updater
     }
-    private func release(_ version: String, size: Int) -> FakeGitHub.Answer {
-        .data(Data(#"{"tag_name":"v\#(version)","assets":[{"name":"F13.zip","size":\#(size),"browser_download_url":"https://example.com/F13.zip"}]}"#.utf8))
-    }
+    private let page = "https://github.com/example/example/releases/"
     private func notes() async -> [String] {
+        FakeGitHub.asked = []
         let updater = updater()
         var notes: [String] = []
         updater.onNote = { if let note = $0 { notes.append(note) } }
@@ -755,29 +784,75 @@ final class UpdateTests: XCTestCase {
 
     func testOnlyANewerReleaseIsLoaded() async throws {
         for version in ["0.1.0", "0.0.9"] {
-            FakeGitHub.answers = ["latest": release(version, size: 10)]
+            FakeGitHub.answers = [page + "latest": .moved(page + "tag/v\(version)")]
             let notes = await notes()
             XCTAssertEqual(notes, ["Checking…", "Up to date · 0.1.0"])
+            XCTAssertEqual(FakeGitHub.asked, ["HEAD \(page)latest"], "the redirect is read, not followed")
+        }
+    }
+
+    func testAWrongAnswerLoadsNothing() async throws {
+        let newer = page + "tag/v0.2.0"
+        let answers: [FakeGitHub.Answer] = [
+            .offline, .status(404), .status(302), .file(Data("<html>".utf8), length: 6), .moved(newer, status: 200), .moved(newer, status: 301),
+            .moved("http://github.com/example/example/releases/tag/v0.2.0"), .moved("https://github.com/someone/else/releases/tag/v0.2.0"),
+            .moved(newer + "/more"), .moved(page + "tag/latest"),
+        ]
+        for answer in answers {
+            FakeGitHub.answers = [page + "latest": answer]
+            let notes = await notes()
+            XCTAssertEqual(notes, ["Checking…", "Could not update"], "\(answer)")
+            XCTAssertEqual(FakeGitHub.asked, ["HEAD \(page)latest"], "\(answer)")
+        }
+    }
+
+    /// The signature would refuse all of these later. Here the download itself has to.
+    func testOnlyExactlyWhatWasPromisedIsLoaded() async throws {
+        let zip = try makeZip(version: "0.2.0"), size = zip.count
+        let release = try Release(location: page + "tag/v0.2.0", repository: "example/example")
+        let address = release.zip.absoluteString, http = "http://assets.example.com/1"
+        let updater = updater()
+        func load(_ answers: [String: FakeGitHub.Answer]) async throws -> URL {
+            FakeGitHub.answers = answers
+            return try await updater.download(release, to: folder.appending(path: "load-" + UUID().uuidString))
+        }
+        let app = try await load([address: .file(zip, length: size)])
+        XCTAssertEqual(Release.version(of: app), Version("0.2.0"))
+        let bad: [(String, [String: FakeGitHub.Answer])] = [
+            ("shorter than promised", [address: .file(zip, length: size + 1)]),
+            ("longer than promised", [address: .file(zip + [0], length: size)]),
+            ("no size", [address: .file(zip, length: nil)]),
+            ("over http", [address: .moved(http), http: .file(zip, length: size)]),
+        ]
+        for (name, answers) in bad {
+            do {
+                _ = try await load(answers)
+                XCTFail(name)
+            } catch {}
         }
     }
 
     func testABadUpdateLeavesTheInstalledCopy() async throws {
-        let zip = try makeZip(version: "0.2.0")
-        let newer = release("0.2.0", size: zip.count)
+        let zip = try makeZip(version: "0.2.0"), size = zip.count
+        let address = page + "download/v0.2.0/F13.zip", asset = "https://assets.example.com/1"
         let cases: [(String, [String: FakeGitHub.Answer], [String])] = [
-            ("offline", [:], []),
-            ("not a release", ["latest": .data(Data("<html>".utf8))], []),
-            ("offline during the download", ["latest": newer], ["Updating to 0.2.0…"]),
-            ("cut off", ["latest": newer, "F13.zip": .cutOff(zip.prefix(200))], ["Updating to 0.2.0…"]),
-            ("too short", ["latest": newer, "F13.zip": .data(zip.dropLast())], ["Updating to 0.2.0…"]),
-            ("longer than promised", ["latest": newer, "F13.zip": .data(zip + [0])], ["Updating to 0.2.0…"]),
-            ("not a zip", ["latest": release("0.2.0", size: 6), "F13.zip": .data(Data("no zip".utf8))], ["Updating to 0.2.0…"]),
-            ("not signed by the developer", ["latest": newer, "F13.zip": .data(zip)], ["Updating to 0.2.0…"]),
+            ("offline during the download", [:], []),
+            ("no such file", [address: .status(404)], []),
+            ("moved to http", [address: .moved("http://assets.example.com/1"), "http://assets.example.com/1": .file(zip, length: size)], []),
+            ("no size", [address: .moved(asset), asset: .file(zip, length: nil)], [asset]),
+            ("no bytes", [address: .moved(asset), asset: .file(Data(), length: 0)], [asset]),
+            ("too large", [address: .moved(asset), asset: .file(zip, length: Release.maxSize + 1)], [asset]),
+            ("cut off", [address: .moved(asset), asset: .file(zip.prefix(200), length: size, isCutOff: true)], [asset]),
+            ("too short", [address: .moved(asset), asset: .file(zip.dropLast(), length: size)], [asset]),
+            ("longer than promised", [address: .moved(asset), asset: .file(zip + [0], length: size)], [asset]),
+            ("not a zip", [address: .moved(asset), asset: .file(Data("no zip".utf8), length: 6)], [asset]),
+            ("not signed by the developer", [address: .moved(asset), asset: .file(zip, length: size)], [asset]),
         ]
-        for (name, answers, between) in cases {
-            FakeGitHub.answers = answers
+        for (name, answers, followed) in cases {
+            FakeGitHub.answers = answers.merging([page + "latest": .moved(page + "tag/v0.2.0")]) { a, _ in a }
             let notes = await notes()
-            XCTAssertEqual(notes, ["Checking…"] + between + ["Could not update"], name)
+            XCTAssertEqual(notes, ["Checking…", "Updating to 0.2.0…", "Could not update"], name)
+            XCTAssertEqual(FakeGitHub.asked, ["HEAD \(page)latest", "GET \(address)"] + followed.map { "GET \($0)" }, name)
             XCTAssertEqual(Release.version(of: installed), Version("0.1.0"), name)
         }
         try run("/usr/bin/codesign", "--verify", "--strict", installed.path)

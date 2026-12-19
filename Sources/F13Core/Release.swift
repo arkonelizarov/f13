@@ -11,24 +11,33 @@ extension Data {
     }
 }
 
-/// The newest release, as GitHub describes it.
+/// The newest release on GitHub. Its web address is used and not `api.github.com`, which allows only 60 questions an
+/// hour from one internet address, shared by every app and person behind it.
 public struct Release: Equatable, Sendable {
     public let version: Version
     public let zip: URL
-    public let size: Int
     /// F13 is under 1 MB, packed or not. Anything far larger is not F13.
     public static let maxSize = 50_000_000
 
-    public init(json: Data) throws {
-        struct Asset: Decodable { let name: String; let size: Int; let browser_download_url: URL }
-        struct Body: Decodable { let tag_name: String; let assets: [Asset] }
-        let body = try JSONDecoder().decode(Body.self, from: json)
-        guard let version = Version(body.tag_name), let asset = body.assets.first(where: { $0.name == "F13.zip" }),
-              asset.browser_download_url.scheme == "https" else { throw UpdateError("The release has no F13.zip.") }
-        guard (1...Self.maxSize).contains(asset.size) else { throw UpdateError("The download has a wrong size.") }
+    /// GitHub answers this address with a redirect to the newest release.
+    public static func latest(of repository: String) -> URL? { URL(string: "https://github.com/\(repository)/releases/latest") }
+
+    /// Takes only the version from where the redirect leads, and only if the rest is exactly as expected.
+    public init(location: String, repository: String) throws {
+        let page = "https://github.com/\(repository)/releases/"
+        guard location.hasPrefix(page + "tag/v") else { throw UpdateError("GitHub named no release.") }
+        let text = String(location.dropFirst((page + "tag/v").count))
+        // Written back the same, so nothing like "+1" or "01" gets through.
+        guard let version = Version(text), version.parts.count == 3, version.description == text,
+              let zip = URL(string: page + "download/v\(version)/F13.zip") else { throw UpdateError("GitHub named no version.") }
         self.version = version
-        zip = asset.browser_download_url
-        size = asset.size
+        self.zip = zip
+    }
+
+    /// The size GitHub promises, before anything is loaded. Below zero if it promised none.
+    public static func size(promised: Int64) throws -> Int {
+        guard (1...Int64(maxSize)).contains(promised) else { throw UpdateError("The download has a wrong size.") }
+        return Int(promised)
     }
 
     public static func version(of app: URL) -> Version? { text("CFBundleShortVersionString", of: app).flatMap(Version.init) }

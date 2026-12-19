@@ -46,7 +46,12 @@ public final class Remapper {
         assignments = read ?? Assignments()
         assignments.dropUnknownKeys()
         foundDamage = saved != nil && read?.chosen != assignments.chosen
-        if foundDamage { defaults.set(saved, forKey: "damagedAssignments") }
+        if foundDamage {
+            // Nothing that was put aside earlier is overwritten.
+            var number = 1
+            while defaults.object(forKey: "damagedAssignments\(number)") != nil { number += 1 }
+            defaults.set(saved, forKey: "damagedAssignments\(number)")
+        }
     }
 
     /// Puts the keys in place wherever they are missing. False if macOS refused.
