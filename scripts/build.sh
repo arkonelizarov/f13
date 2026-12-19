@@ -10,6 +10,12 @@ if [[ ${1:-} == --release && -n $(git status --porcelain) ]]; then
 	echo "Commit your changes first: a release is built from a commit." >&2
 	exit 1
 fi
+# macOS may know only the F13 in Applications. At login it could otherwise open one of these copies instead.
+forget_copies() {
+	local lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+	find "$root/build" -name F13.app -prune -exec "$lsregister" -u {} \; >/dev/null 2>&1 || true
+}
+trap forget_copies EXIT
 mkdir -p build/F13.iconset build/tools
 
 swiftc -swift-version 6 -parse-as-library -o build/tools/icon Sources/F13/Logo.swift scripts/icon.swift
@@ -75,8 +81,6 @@ esac
 xcodebuild build -quiet -project F13.xcodeproj -scheme F13 -configuration Release \
 	-destination "platform=macOS,arch=arm64" -derivedDataPath build/xcode.noindex CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
 app=build/xcode.noindex/Build/Products/Release/F13.app
-# Keep this working copy out of Spotlight and "Open With".
-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$root/$app" || true
 echo "Built: $app"
 
 if [[ " $* " == *" --install "* ]]; then

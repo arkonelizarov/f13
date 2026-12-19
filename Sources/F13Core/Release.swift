@@ -16,7 +16,7 @@ public struct Release: Equatable, Sendable {
     public let version: Version
     public let zip: URL
     public let size: Int
-    /// F13 is under 1 MB. Anything far larger is not F13.
+    /// F13 is under 1 MB, packed or not. Anything far larger is not F13.
     public static let maxSize = 50_000_000
 
     public init(json: Data) throws {

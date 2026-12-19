@@ -11,6 +11,55 @@ You need Xcode and XcodeGen (`brew install xcodegen`).
 
 A release needs `Config/Local.xcconfig`; see `Config/Signing.xcconfig` for what goes into it.
 
+## Architecture
+
+F13 is one process with the rights of the person who opened it. It has no helper, no entitlements and no macOS
+permissions, and it is not sandboxed. macOS opens it at login, or a person does; if it ends, the keys keep working until
+the next restart.
+
+```mermaid
+flowchart LR
+  Window["Window<br>PanelView, F13App"] --> Model["AppModel"]
+  Model --> Remapper["Remapper, Assignments<br>(F13Core)"]
+  Model --> Login["LoginItem"]
+  Model --> Updater["Updater"]
+  Updater --> Checks["Release, Version, Unpack, Reopen<br>(F13Core)"]
+  Remapper --> Keyboards["SystemKeyboard<br>macOS key mapping"]
+  Remapper --> Settings[("Settings")]
+  Updater --> GitHub(("GitHub"))
+```
+
+- **Parts.** The window only shows `AppModel` and calls it. `Assignments` decides what a keyboard should have, and `Remapper`
+  writes it. `F13Core` knows nothing of the window, and the tests give it made-up keyboards.
+- **From start to end.** F13 quits a copy with the old identifier, brings its settings over, sets the keys, and then waits for
+  keyboards, for waking up and for the window. Quitting does not take the keys back.
+- **Other processes.** Only for an update: `ditto` unpacks it and is stopped if that takes over a minute. A short `sh` script
+  opens the new copy once the old one is gone, then ends.
+
+| Data | Where | Who reads it |
+| --- | --- | --- |
+| Chosen keys, other tools' entries that were put aside, switches | `~/Library/Preferences/co.superdone.f13.plist` | F13 |
+| An update on its way | `F13-update-…` in the temporary folder, removed afterwards | F13 |
+
+**Network.** Only GitHub, and only with auto-update on: `api.github.com` for the latest release, then the address of its
+`F13.zip`.
+
+**What F13 does not trust, and where it is checked**
+
+| From outside | Checked in |
+| --- | --- |
+| GitHub's answer | `Release.swift`: size, version, https |
+| The downloaded archive | `Unpack.swift`: size and time. `Updater.verify`: signature, team, identifier, notarization, version |
+| Saved settings | `Assignments.dropUnknownKeys` |
+| Mappings of other tools | `SystemKeyboard.parse`, then kept as they are |
+
+**Decisions that are hard to undo**
+
+- macOS's own key mapping instead of a driver or of watching key presses: it needs no permission, and F13 sees nothing typed.
+- Swift and SwiftUI without libraries: nearly all of F13 is calls to macOS.
+- An updater of its own instead of a library: GitHub's releases and Apple's signature are enough.
+- The saved keys have no version number. Their form is the one of 0.1.0, and a test reads it.
+
 ## How it works
 
 F13 sets macOS's own `UserKeyMapping`, the same setting as `hidutil property --set`. There is no driver and no
@@ -29,9 +78,10 @@ background process that sees key presses; macOS itself does the swap.
 ## Updates
 
 A minute after it starts, then every hour, and whenever auto-update is turned on, F13 asks GitHub for the latest release of
-`F13_UPDATE_REPOSITORY`. It downloads `F13.zip`, never more than the size the release names, and installs it only if the app
-is signed by the same team's Developer ID, notarized by Apple and newer. The check is repeated right before the app is
-replaced, once the window is closed or was left alone for five minutes. Without that setting F13 never goes online.
+`F13_UPDATE_REPOSITORY`. It downloads `F13.zip`, never more than the size the release names, unpacks at most 50 MB, and
+installs it only if the app is signed by the same team's Developer ID, notarized by Apple and newer. The check is repeated
+right before the app is replaced, once the window is closed or was left alone for five minutes. Without that setting F13
+never goes online.
 
 ## The old identifier
 

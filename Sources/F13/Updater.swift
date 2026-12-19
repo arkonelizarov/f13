@@ -10,14 +10,11 @@ final class Updater {
     static let quietly = "--quietly"
     private let repository: String
     private let team: String
-    private let bundleID = Bundle.main.bundleIdentifier ?? ""
-    private let current = Version(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") ?? Version("0")!
-    /// Keeps no cache or cookies on the Mac, and gives up on a download that takes longer than ten minutes.
-    private let session = {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForResource = 600
-        return URLSession(configuration: configuration)
-    }()
+    private let bundleID: String
+    private let current: Version
+    /// The app that an update replaces: this one, except in tests.
+    private let installed: URL
+    private let session: URLSession
     private var isRunning = false
     private var clearing: Task<Void, Never>?
     private var isEnabled: @MainActor () -> Bool = { false }
@@ -25,9 +22,22 @@ final class Updater {
     /// What the updater is doing, in a few words, or nil when there is nothing to say.
     var onNote: (String?) -> Void = { _ in }
 
-    init(repository: String, team: String) {
+    init(repository: String, team: String, bundleID: String = Bundle.main.bundleIdentifier ?? "",
+         current: Version? = Version(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""),
+         installed: URL = Bundle.main.bundleURL, network: URLSessionConfiguration = Updater.network) {
         self.repository = repository
         self.team = team
+        self.bundleID = bundleID
+        self.current = current ?? Version("0")!
+        self.installed = installed
+        session = URLSession(configuration: network)
+    }
+
+    /// Keeps no cache or cookies on the Mac, and gives up on a download that takes longer than ten minutes.
+    nonisolated static var network: URLSessionConfiguration {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForResource = 600
+        return configuration
     }
 
     /// Checks a minute after launch and then every hour, while `isEnabled` says so.
@@ -60,14 +70,19 @@ final class Updater {
             let release = try await latestRelease()
             if current < release.version {
                 // Also when macOS runs a fresh download from a read-only place.
-                guard FileManager.default.isWritableFile(atPath: Bundle.main.bundleURL.deletingLastPathComponent().path) else {
+                guard FileManager.default.isWritableFile(atPath: installed.deletingLastPathComponent().path) else {
                     onNote("Move F13 to Applications to update")
                     return
                 }
                 onNote("Updating to \(release.version)…")
                 let app = try await download(release, to: folder)
                 try await verify(app, version: release.version)
-                try await whenUnused(check: { try await verify(app, version: release.version) }, install: { try install(app) })
+                try await whenUnused(check: { try await verify(app, version: release.version) }, install: {
+                    try install(app)
+                    // Quitting skips the usual cleanup.
+                    try? FileManager.default.removeItem(at: folder)
+                    NSApp.terminate(nil)
+                })
                 onNote(nil)
                 return
             }
@@ -122,15 +137,10 @@ final class Updater {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let file = folder.appending(path: "F13.zip")
         try zip.write(to: file)
-        let unzip = Process()
-        unzip.executableURL = URL(filePath: "/usr/bin/ditto")
-        unzip.arguments = ["-x", "-k", file.path, folder.path]
-        try unzip.run()
-        unzip.waitUntilExit()
-        let app = folder.appending(path: "F13.app")
-        guard unzip.terminationStatus == 0, FileManager.default.fileExists(atPath: app.path) else {
-            throw UpdateError("The download is not an F13 app.")
-        }
+        let unpacked = folder.appending(path: "unpacked")
+        try await Unpack.zip(file, to: unpacked, maxSize: Release.maxSize)
+        let app = unpacked.appending(path: "F13.app")
+        guard FileManager.default.fileExists(atPath: app.path) else { throw UpdateError("The download is not an F13 app.") }
         return app
     }
 
@@ -152,16 +162,12 @@ final class Updater {
         guard Release.version(of: app) == version else { throw UpdateError("The download is not the expected version.") }
     }
 
-    /// Swaps the app in place and opens the new copy quietly, once this one is gone.
-    private func install(_ app: URL) throws {
-        let installed = Bundle.main.bundleURL
+    /// Swaps the app in place and has the new copy opened quietly, once this one is gone.
+    func install(_ app: URL) throws {
         _ = try FileManager.default.replaceItemAt(installed, withItemAt: app)
         let reopen = Process()
         reopen.executableURL = URL(filePath: "/bin/sh")
         reopen.arguments = ["-c", Reopen.script(), installed.path, String(ProcessInfo.processInfo.processIdentifier), Self.quietly]
         try reopen.run()
-        // Quitting skips the usual cleanup.
-        try? FileManager.default.removeItem(at: app.deletingLastPathComponent())
-        NSApp.terminate(nil)
     }
 }
