@@ -90,6 +90,7 @@ MainActor.assumeIsolated {
         model.release(.f13)
     }
     panel("login.png") { model, _ in model.message = AppModel.allowLogin }
+    panel("blocked.png") { model, _ in model.message = AppModel.blocked }
     panel("damaged.png") { model, _ in model.message = AppModel.damaged }
     panel("ask-login.png") { model, _ in model.message = AppModel.askLogin }
     panel("move.png", hovered: .update) { model, _ in model.updateNote = "Move F13 to Applications to update" }

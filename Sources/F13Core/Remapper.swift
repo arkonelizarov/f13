@@ -33,6 +33,9 @@ public final class Remapper {
     public private(set) var inUse: [FunctionKey: [UInt64]] = [:]
     /// The saved keys could not be read, or not all of them. What was saved stays under another name.
     public let foundDamage: Bool
+    /// Why macOS refused the last change: another app had changed a letter, a digit or a number pad sign on that keyboard.
+    /// macOS ignores a whole mapping that holds one of those, so trying again does not help.
+    public private(set) var isBlockedByOtherApp = false
     private var assignments: Assignments
     private var isPaused = false
     private let system: KeyboardSystem
@@ -92,7 +95,9 @@ public final class Remapper {
         isPaused = false
         let old = assignments
         if write(next) { return true }
+        let wasBlocked = isBlockedByOtherApp
         write(old)
+        isBlockedByOtherApp = wasBlocked
         return false
     }
 
@@ -115,11 +120,13 @@ public final class Remapper {
         save(safe)
 
         var tried = 0, refused = 0, refusedWithKeys = 0
+        isBlockedByOtherApp = false
         for plan in plans where Set(plan.mapping) != Set(plan.live) {
             tried += 1
             plan.keyboard.write(plan.mapping)
             if Set(plan.keyboard.mapping) != Set(plan.mapping) {
                 refused += 1
+                if plan.mapping.contains(where: { SourceKey.isTyping($0.source) }) { isBlockedByOtherApp = true }
                 if !plan.live.isEmpty { refusedWithKeys += 1 }
             } else if plan.mapping.contains(where: { $0.source == SourceKey.capsLock }) {
                 // Otherwise it could stay on with no key left to turn it off.
@@ -147,7 +154,8 @@ public final class Remapper {
     }
 
     private func save(_ assignments: Assignments) {
-        let data = try? JSONEncoder().encode(assignments)
+        // Nothing is written in its place: the keys saved before are better than none.
+        guard let data = try? JSONEncoder().encode(assignments) else { return NSLog("F13 could not save its keys.") }
         if data != defaults.data(forKey: "assignments") { defaults.set(data, forKey: "assignments") }
     }
 }

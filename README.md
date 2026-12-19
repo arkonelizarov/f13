@@ -20,7 +20,7 @@ F13 is a free, open-source Mac app that turns Caps Lock, right ⌘ and other spa
 - **Up to eight keys.** F13 to F20: macOS knows them, but your keyboard most likely doesn't have them.
 - **Easy to undo.** The cross gives a key its normal job back.
 - **It stays.** After restarts, sleep and on every keyboard you connect. For that, F13 opens when you log in.
-- **Auto-update.** Once an hour F13 asks GitHub for a new version. It sends nothing about you.
+- **Auto-update.** Once an hour F13 asks GitHub for a new version, so GitHub sees your IP address, as any website does. F13 sends nothing else about you.
 
 That's all. One small window in the menu bar, and you can switch off auto-launch. No permissions, and nothing you type in other apps is read.
 
@@ -35,6 +35,7 @@ That's all. One small window in the menu bar, and you can switch off auto-launch
 - Good keys to give away: Caps Lock, right ⌘ and right ⌥.
 - F14 and F15 may also change the screen brightness.
 - Key mappings from other tools are kept, except for the keys you give to F13 or take back from it.
+- If another app has changed a letter or digit key on a keyboard, macOS refuses F13's keys there. Undo that change first.
 - If you quit F13, your keys stay as they are until you restart the Mac or reconnect the keyboard. To remove F13, click the crosses first, then quit it and delete the app. Only a small settings file stays in `~/Library/Preferences`.
 
 F13 needs a Mac with Apple silicon and macOS 14 or later.

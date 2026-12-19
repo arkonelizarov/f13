@@ -19,9 +19,14 @@ struct PanelView: View {
         .padding(14)
         .frame(width: 320)
         // Escape. While F13 waits for a key, KeyCapture takes it first and only cancels the choice.
-        .background { Button("") { model.closeWindow() }.keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true) }
+        .background { closing(.cancelAction) }
+        .background { closing(KeyboardShortcut("w")) }
         // Opaque, so the desktop does not show through (also in screenshots).
         .background(Color(nsColor: .windowBackgroundColor).ignoresSafeArea())
+    }
+
+    private func closing(_ shortcut: KeyboardShortcut) -> some View {
+        Button("") { model.closeWindow() }.keyboardShortcut(shortcut).opacity(0).accessibilityHidden(true)
     }
 
     /// Two lines that never change height.

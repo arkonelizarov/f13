@@ -25,7 +25,7 @@ What you type, and a keyboard that works.
 
 ## What is stored
 
-Your key assignments and the two switches. Also what another tool had set for a key, so that it can be put back.
+Your key assignments and the two switches. Also what another tool had set for a key, so that it can be put back, and saved keys that were damaged, until you delete the settings file.
 
 ## Permissions
 

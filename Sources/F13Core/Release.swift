@@ -34,20 +34,30 @@ public struct Release: Equatable, Sendable {
         self.zip = zip
     }
 
+    /// Whether the folder holds the app and nothing beside it. `FileManager` would not tell about names like “._something”.
+    public static func isAlone(_ app: String, in folder: URL) -> Bool {
+        guard let directory = opendir(folder.path) else { return false }
+        defer { closedir(directory) }
+        var names: [String] = []
+        while let entry = readdir(directory) {
+            names.append(withUnsafePointer(to: &entry.pointee.d_name) {
+                $0.withMemoryRebound(to: CChar.self, capacity: Int(entry.pointee.d_namlen) + 1) { String(cString: $0) }
+            })
+        }
+        return names.filter { $0 != "." && $0 != ".." } == [app]
+    }
+
     /// The size GitHub promises, before anything is loaded. Below zero if it promised none.
     public static func size(promised: Int64) throws -> Int {
         guard (1...Int64(maxSize)).contains(promised) else { throw UpdateError("The download has a wrong size.") }
         return Int(promised)
     }
 
-    public static func version(of app: URL) -> Version? { text("CFBundleShortVersionString", of: app).flatMap(Version.init) }
-    public static func identifier(of app: URL) -> String? { text("CFBundleIdentifier", of: app) }
-
     /// Read from the disk every time. `Bundle` remembers its first answer for a path.
-    private static func text(_ key: String, of app: URL) -> String? {
+    public static func version(of app: URL) -> Version? {
         guard let data = try? Data(contentsOf: app.appending(path: "Contents/Info.plist")),
               let info = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else { return nil }
-        return info[key] as? String
+        return (info["CFBundleShortVersionString"] as? String).flatMap(Version.init)
     }
 }
 

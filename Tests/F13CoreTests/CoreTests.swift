@@ -28,6 +28,17 @@ private final class FakeKeyboard: Keyboard {
     }
 }
 
+private extension Process {
+    /// Not `waitUntilExit`, which could hang the tests.
+    func finish() {
+        for _ in 0..<6000 where isRunning { usleep(10_000) }
+        if isRunning {
+            kill(processIdentifier, SIGKILL)
+            XCTFail("\(executableURL?.path ?? "") takes longer than a minute")
+        }
+    }
+}
+
 @MainActor
 class KeyTestCase: XCTestCase {
     fileprivate var defaults: UserDefaults!
@@ -60,6 +71,12 @@ final class CoreTests: KeyTestCase {
         XCTAssertEqual(SourceKey(keyCode: 54)?.name, "Right ⌘")
         XCTAssertNil(SourceKey(keyCode: 0), "A is needed for typing")
         XCTAssertNil(SourceKey(keyCode: 55), "left Command is needed")
+    }
+
+    func testNoOfferedKeyIsNeededForTyping() {
+        for code in UInt16(0)...127 { if let key = SourceKey(keyCode: code) { XCTAssertFalse(SourceKey.isTyping(key.usage), key.name) } }
+        XCTAssertTrue([letterA, 0x7_0000_0027, 0x7_0000_0059].allSatisfy(SourceKey.isTyping))
+        XCTAssertFalse(SourceKey.isTyping(escape) || SourceKey.isTyping(0x1_0000_0004))
     }
 
     func testKeysThatWouldBreakTheWholeMappingAreNotOffered() {
@@ -433,6 +450,38 @@ final class AppModelTests: KeyTestCase {
         XCTAssertEqual(model.inUse, [:])
     }
 
+    func testALetterChangedByAnotherAppIsNamed() async {
+        let keyboard = FakeKeyboard([map(letterA, letterB)])
+        let model = model(keyboard)
+        model.choose(.f18)
+        model.pressed(57)
+        await settle(model)
+        XCTAssertEqual(model.message, AppModel.blocked)
+        XCTAssertEqual(keyboard.mapping, [map(letterA, letterB)])
+        keyboard.mapping = []
+        model.refresh()
+        XCTAssertNil(model.message)
+
+        keyboard.refuses = true
+        model.choose(.f18)
+        model.pressed(57)
+        await settle(model)
+        XCTAssertEqual(model.message, AppModel.refused, "no letter is to blame here")
+    }
+
+    func testOnlyCommandQAndCommandWPassWhileWaiting() throws {
+        func passes(_ characters: String, _ flags: NSEvent.ModifierFlags, _ type: NSEvent.EventType = .keyDown) throws -> Bool {
+            KeyCapture.isWindowShortcut(try XCTUnwrap(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
+                context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: 0)))
+        }
+        XCTAssertTrue(try passes("q", .command))
+        XCTAssertTrue(try passes("w", .command))
+        XCTAssertTrue(try passes("Q", [.command, .capsLock]))
+        XCTAssertFalse(try passes("q", []))
+        XCTAssertFalse(try passes("a", .command))
+        XCTAssertFalse(try passes("q", [.command, .shift]))
+    }
+
     func testAKeyChangedInSystemSettingsIsNamed() {
         let model = model(FakeKeyboard(), changedInSettings: [caps])
         model.choose(.f18)
@@ -503,6 +552,16 @@ final class AppModelTests: KeyTestCase {
         XCTAssertEqual(asked, 0)
         XCTAssertFalse(model.autoLaunch)
         XCTAssertEqual(model.message, AppModel.askLogin)
+
+        // F13 started again before anyone opened the window.
+        let second = AppModel(defaults: defaults, system: system([]), loginItem: item)
+        second.start()
+        XCTAssertEqual(second.message, AppModel.askLogin)
+        second.opened()
+        XCTAssertEqual(second.message, AppModel.askLogin, "seen now")
+        let third = AppModel(defaults: defaults, system: system([]), loginItem: item)
+        third.start()
+        XCTAssertNil(third.message)
     }
 
     func testDamagedKeysAreMentionedOnce() {
@@ -633,7 +692,6 @@ final class ReleaseTests: XCTestCase {
             let info = try PropertyListSerialization.data(fromPropertyList: ["CFBundleShortVersionString": version, "CFBundleIdentifier": "id" + version], format: .xml, options: 0)
             try info.write(to: app.appending(path: "Contents/Info.plist"))
             XCTAssertEqual(Release.version(of: app), Version(version))
-            XCTAssertEqual(Release.identifier(of: app), "id" + version)
         }
     }
 }
@@ -753,7 +811,7 @@ final class UpdateTests: XCTestCase {
         forget.arguments = ["-u", installed.path, folder.appending(path: "new/F13.app").path]
         (forget.standardOutput, forget.standardError) = (FileHandle.nullDevice, FileHandle.nullDevice)
         try forget.run()
-        forget.waitUntilExit()
+        forget.finish()
         try FileManager.default.removeItem(at: folder)
     }
 
@@ -771,7 +829,7 @@ final class UpdateTests: XCTestCase {
         process.arguments = arguments
         process.standardError = FileHandle.nullDevice
         try process.run()
-        process.waitUntilExit()
+        process.finish()
         XCTAssertEqual(process.terminationStatus, 0, tool)
     }
     /// An update that is fine in every way, except that Apple and F13's developer never signed it.
@@ -782,7 +840,7 @@ final class UpdateTests: XCTestCase {
         return try Data(contentsOf: zip)
     }
     private func updater() -> Updater {
-        let updater = Updater(repository: "example/example", team: "ABCDE12345", bundleID: "com.example.f13", current: Version("0.1.0"),
+        let updater = Updater(repository: "example/example", team: "ABCDE12345", bundleID: "com.example.f13",
                               installed: installed, network: FakeGitHub.network)
         updater.allow(isEnabled: { true }, canRestart: { true })
         return updater
@@ -804,6 +862,44 @@ final class UpdateTests: XCTestCase {
             XCTAssertEqual(notes, ["Checking…", "Up to date · 0.1.0"])
             XCTAssertEqual(FakeGitHub.asked, ["HEAD \(page)latest"], "the redirect is read, not followed")
         }
+    }
+
+    func testComparesWithTheCopyOnTheDisk() async throws {
+        FakeGitHub.answers = [page + "latest": .moved(page + "tag/v0.2.0")]
+        try FileManager.default.removeItem(at: installed)
+        try makeApp(installed, version: "0.2.0")
+        let replaced = await notes()
+        XCTAssertEqual(replaced, ["Checking…", "Up to date · 0.2.0"])
+        try FileManager.default.removeItem(at: installed)
+        let gone = await notes()
+        XCTAssertEqual(gone, ["Checking…", "Could not update"])
+        XCTAssertEqual(FakeGitHub.asked, ["HEAD \(page)latest"])
+    }
+
+    func testAnythingBesideTheAppIsRefused() async throws {
+        _ = try makeZip(version: "0.2.0")
+        let new = folder.appending(path: "new"), zip = folder.appending(path: "more.zip")
+        XCTAssertTrue(Release.isAlone("F13.app", in: new))
+        try run("/usr/bin/ditto", "-c", "-k", "--norsrc", new.path, zip.path)
+        let release = try Release(location: page + "tag/v0.2.0", repository: "example/example"), updater = updater()
+        func load() async throws -> URL {
+            let data = try Data(contentsOf: zip)
+            FakeGitHub.answers = [release.zip.absoluteString: .file(data, length: data.count)]
+            return try await updater.download(release, to: folder.appending(path: "load-" + UUID().uuidString))
+        }
+        _ = try await load()
+        try Data("x".utf8).write(to: new.appending(path: "more"))
+        XCTAssertFalse(Release.isAlone("F13.app", in: new))
+        try FileManager.default.removeItem(at: zip)
+        try run("/usr/bin/ditto", "-c", "-k", "--norsrc", new.path, zip.path)
+        do {
+            _ = try await load()
+            XCTFail("something lies beside the app")
+        } catch {}
+        // `FileManager` does not tell about this one.
+        try FileManager.default.moveItem(at: new.appending(path: "more"), to: new.appending(path: "._more"))
+        XCTAssertFalse(Release.isAlone("F13.app", in: new))
+        XCTAssertFalse(Release.isAlone("F13.app", in: folder.appending(path: "nowhere")))
     }
 
     func testAWrongAnswerLoadsNothing() async throws {
@@ -914,7 +1010,7 @@ final class UnpackTests: XCTestCase {
         process.arguments = arguments
         process.currentDirectoryURL = place
         try process.run()
-        process.waitUntilExit()
+        process.finish()
         XCTAssertEqual(process.terminationStatus, 0, tool)
     }
     private func fails(_ expected: Unpack.Failure, _ work: () async throws -> Void) async {
@@ -1167,7 +1263,7 @@ final class ReopenTests: XCTestCase {
         shell.arguments = ["-c", Reopen.script(open: "'\(open.path)'", isRunning: "test -e '\(running.path)'"),
                            "/My Apps/F13.app", String(ending.processIdentifier), "--quietly"]
         try shell.run()
-        shell.waitUntilExit()
+        shell.finish()
         XCTAssertFalse(ending.isRunning, "The old copy must be gone first")
         let lines = try String(contentsOf: log, encoding: .utf8).split(separator: "\n")
         return (lines.count, String(lines[0]), shell.terminationStatus)

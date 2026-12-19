@@ -11,7 +11,6 @@ final class Updater {
     private let repository: String
     private let team: String
     private let bundleID: String
-    private let current: Version
     /// The app that an update replaces: this one, except in tests.
     private let installed: URL
     private let session: URLSession
@@ -23,12 +22,10 @@ final class Updater {
     var onNote: (String?) -> Void = { _ in }
 
     init(repository: String, team: String, bundleID: String = Bundle.main.bundleIdentifier ?? "",
-         current: Version? = Version(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""),
          installed: URL = Bundle.main.bundleURL, network: URLSessionConfiguration = Updater.network) {
         self.repository = repository
         self.team = team
         self.bundleID = bundleID
-        self.current = current ?? Version("0")!
         self.installed = installed
         session = URLSession(configuration: network)
     }
@@ -68,6 +65,8 @@ final class Updater {
         defer { Unpack.remove(folder) }
         do {
             let release = try await latestRelease()
+            // From the disk, because that is what an update replaces.
+            guard let current = Release.version(of: installed) else { throw UpdateError("This copy of F13 is gone.") }
             if current < release.version {
                 // Also when macOS runs a fresh download from a read-only place.
                 guard FileManager.default.isWritableFile(atPath: installed.deletingLastPathComponent().path) else {
@@ -153,7 +152,9 @@ final class Updater {
         try zip.write(to: file)
         let unpacked = folder.appending(path: "unpacked")
         try await Unpack.zip(file, to: unpacked, maxSize: Release.maxSize)
-        guard let app = Unpack.app(named: "F13.app", in: unpacked) else { throw UpdateError("The download is not an F13 app.") }
+        guard Release.isAlone("F13.app", in: unpacked), let app = Unpack.app(named: "F13.app", in: unpacked) else {
+            throw UpdateError("The download is not an F13 app.")
+        }
         return app
     }
 
