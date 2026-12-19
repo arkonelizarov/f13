@@ -21,7 +21,8 @@ final class AppModel: ObservableObject {
     /// What the updater is doing right now, if anything.
     @Published var updateNote: String?
 
-    private static let refused = "macOS refused the change. Please try again."
+    static let refused = "macOS refused the change. Please try again."
+    static let blocked = "Another app changed letter or digit keys. Undo that first."
     static let allowLogin = "Allow F13 in System Settings → General → Login Items."
     /// After moving from a version that did not say whether Auto-launch was on.
     static let askLogin = "Turn on Auto-launch to keep your keys after a restart."
@@ -61,8 +62,8 @@ final class AppModel: ObservableObject {
         }
         autoLaunch = loginItem.status() == .enabled
         if defaults.bool(forKey: "askAutoLaunch") {
-            defaults.removeObject(forKey: "askAutoLaunch")
-            if !autoLaunch { message = Self.askLogin }
+            // Kept until the window has shown it: F13 may start again before that.
+            if autoLaunch { defaults.removeObject(forKey: "askAutoLaunch") } else { message = Self.askLogin }
         }
         if remapper.foundDamage { message = Self.damaged }
         refresh()
@@ -84,6 +85,7 @@ final class AppModel: ObservableObject {
         lastUsed = .now
         autoLaunch = loginItem.status() == .enabled
         refresh()
+        if message == Self.askLogin { defaults.removeObject(forKey: "askAutoLaunch") }
     }
 
     func closed() {
@@ -161,8 +163,8 @@ final class AppModel: ObservableObject {
     private func report(_ succeeded: Bool) {
         if inUse != remapper.inUse { inUse = remapper.inUse }
         if !succeeded {
-            message = Self.refused
-        } else if message == Self.refused {
+            message = remapper.isBlockedByOtherApp ? Self.blocked : Self.refused
+        } else if message == Self.refused || message == Self.blocked {
             message = nil
         }
     }
@@ -171,6 +173,7 @@ final class AppModel: ObservableObject {
     func setAutoLaunch(_ isOn: Bool) {
         lastUsed = .now
         if loginMessage { message = nil }
+        defaults.removeObject(forKey: "askAutoLaunch")
         do {
             if isOn { try loginItem.register() } else { try loginItem.unregister() }
         } catch {

@@ -34,6 +34,11 @@ public struct SourceKey: Hashable, Sendable {
         table.first { 0x7_0000_0000 + $0.usage == usage }?.name ?? "Key " + String(usage & 0xFFFF, radix: 16, uppercase: true)
     }
 
+    /// True for letters, digits and number pad signs.
+    static func isTyping(_ usage: UInt64) -> Bool {
+        [0x04...0x27, 0x54...0x57, 0x59...0x63, 0x67...0x67, 0x85...0x86].contains { $0.contains(usage &- 0x7_0000_0000) }
+    }
+
     /// No letters, digits or number pad signs: macOS ignores a keyboard's whole mapping if it holds one of those.
     private static let table: [(code: UInt16, usage: UInt64, name: String)] = [
         (57, 0x39, "Caps Lock"),

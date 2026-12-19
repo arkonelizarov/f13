@@ -8,6 +8,7 @@ final class KeyCapture {
     func start(_ onPress: @escaping @MainActor (UInt16) -> Void) {
         stop()
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { event in
+            if Self.isWindowShortcut(event) { return event }
             MainActor.assumeIsolated {
                 if Self.isPress(event) { onPress(event.keyCode) }
             }
@@ -18,6 +19,12 @@ final class KeyCapture {
     func stop() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
+    }
+
+    /// ⌘Q and ⌘W work also while F13 waits for a key.
+    nonisolated static func isWindowShortcut(_ event: NSEvent) -> Bool {
+        event.type == .keyDown && event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command
+            && ["q", "w"].contains(event.characters?.lowercased())
     }
 
     /// Modifier keys send the same event when pressed and when let go; the flags tell which.

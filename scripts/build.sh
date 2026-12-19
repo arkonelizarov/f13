@@ -2,7 +2,8 @@
 # Builds F13 with Xcode. Needs XcodeGen.
 # Usage: build.sh [--install] | build.sh --test | build.sh --screenshot | build.sh --release [BUILD_SETTING=VALUE ...]
 # --release needs your developer team in Config/Local.xcconfig: it signs with Developer ID, has Apple notarize the
-# app and writes build/F13.zip for any Mac. The other builds are signed for this Mac only.
+# app and writes build/F13.dmg, which people download, and build/F13.zip, which updates use. The other builds are
+# signed for this Mac only.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
@@ -50,7 +51,7 @@ case ${1:-} in
 		fi
 	done
 	archive=build/release.noindex/F13.xcarchive
-	rm -rf build/release.noindex build/F13.zip
+	rm -rf build/release.noindex build/F13.zip build/F13.dmg
 	mkdir -p build/release.noindex
 	xcodebuild archive -quiet -project F13.xcodeproj -scheme F13 -configuration Release \
 		-destination "generic/platform=macOS" -derivedDataPath build/xcode.noindex -archivePath "$archive" \
@@ -69,6 +70,8 @@ case ${1:-} in
 				exit 1
 			fi
 			echo "Ready: build/F13.zip"
+			# Holds the same app. The image itself is not signed: Xcode signs only apps with a certificate that Apple keeps.
+			scripts/dmg/dmg.sh build/release.noindex/app/F13.app build/F13.dmg
 			exit 0
 		fi
 		sleep 20

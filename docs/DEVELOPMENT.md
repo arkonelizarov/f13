@@ -7,7 +7,7 @@ You need Xcode and XcodeGen (`brew install xcodegen`).
 | `scripts/build.sh` | Builds F13 for this Mac. `--install` also copies it to Applications. |
 | `scripts/build.sh --test` | Runs the tests. They use made-up keyboards and never touch real keys. |
 | `scripts/build.sh --screenshot` | Draws the window and the logo into `build/pictures` and updates those in `docs`, without opening anything. |
-| `scripts/build.sh --release` | Makes `build/F13.zip`, signed and notarized, for any Mac. |
+| `scripts/build.sh --release` | Makes `build/F13.dmg`, which people download, and `build/F13.zip`, which updates use. Both hold the same signed and notarized app. |
 
 A release needs `Config/Local.xcconfig`; see `Config/Signing.xcconfig` for what goes into it.
 
@@ -31,7 +31,8 @@ flowchart LR
 
 - **Parts.** The window only shows `AppModel` and calls it. `Assignments` decides what a keyboard should have, and `Remapper`
   writes it. `F13Core` knows nothing of the window, and the tests give it made-up keyboards.
-- **From start to end.** F13 quits a copy with the old identifier, brings its settings over, sets the keys, and then waits for
+- **From start to end.** F13 quits any other running copy of itself, also one with the old identifier (`Copies.swift`: the copy
+  that was started last stays), brings old settings over, sets the keys, and then waits for
   keyboards, for waking up and for the window. Quitting does not take the keys back.
 - **Other processes.** Only for an update: `ditto` unpacks it and is stopped if that takes over a minute. A short `sh` script
   opens the new copy once the old one is gone, then ends.
@@ -42,6 +43,9 @@ flowchart LR
 | Saved keys that could not be read, kept as they were | `damagedAssignments1` and so on in the same file | Nobody; for a person to look at |
 | An update on its way | `F13-update-…` in the temporary folder, removed afterwards | F13 |
 
+The settings are a property list that macOS writes; `assignments` in it is JSON. Only your account can read the file (0600), and
+Time Machine copies it like any other. Damaged keys stay there until someone deletes the file.
+
 **Network.** Only GitHub, and only with auto-update on: `github.com/…/releases/latest`, whose redirect names the version, then the
 `F13.zip` of that version. `api.github.com` is not used: it allows 60 questions an hour from one internet address.
 
@@ -50,7 +54,7 @@ flowchart LR
 | From outside | Checked in |
 | --- | --- |
 | GitHub's answer | `Release.swift`: address, version, size. `Updater`: only https |
-| The downloaded archive | `Unpack.swift`: size, time, only readable folders, the app is no link. `Updater.verify`: signature, team, identifier, notarization, version |
+| The downloaded archive | `Unpack.swift`: size, time, only readable folders, the app is no link. `Release.isAlone`: nothing beside the app. `Updater.verify`: signature, team, identifier, notarization, version |
 | Saved settings | `Remapper.init`, `Assignments.dropUnknownKeys`; damage is mentioned once in the window |
 | Mappings of other tools | `SystemKeyboard.parse`, then kept as they are |
 

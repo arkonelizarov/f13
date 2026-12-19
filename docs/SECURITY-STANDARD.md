@@ -36,7 +36,7 @@ What F13 promises, in detail. The short version: [SECURITY-STANDARD-SUMMARY.md](
 - 3.6. F13 changes only its own entries. Other reassignments are kept, except for a key you assign in F13 or take back there.
 - 3.7. Every assignment can be undone with the mouse.
 - 3.8. A reassignment lasts until the Mac restarts. Without F13, the keyboard is then back to normal.
-- 3.9. The key you choose is not changed while you hold it down. If you hold it for more than five seconds, the choice is cancelled.
+- 3.9. The key you choose is not changed while you hold it down. If you hold it for more than five seconds, the choice is cancelled. Caps Lock is the exception: it changes after 0.3 seconds, because holding it does nothing.
 
 ## 4. macOS permissions
 
@@ -44,7 +44,7 @@ What F13 promises, in detail. The short version: [SECURITY-STANDARD-SUMMARY.md](
 
 ## 5. What is stored
 
-- 5.1. The key assignments and the switches. For connected keyboards, also what another tool had set for a key, so that it can be put back.
+- 5.1. The key assignments and the switches. For connected keyboards, also what another tool had set for a key, so that it can be put back. Saved keys that were damaged are kept beside them until you delete the settings file.
 
 ## 6. Network connections beyond the common ones
 
