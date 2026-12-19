@@ -309,15 +309,17 @@ final class CoreTests: KeyTestCase {
     func testDamagedSettingsAreKeptAside() throws {
         var bad = Assignments()
         bad.choose(letterA, as: .f13)
-        for damaged in [Data("{".utf8), try JSONEncoder().encode(bad)] {
+        // Encoded only once: the order inside may be another one the next time.
+        let both = [Data("{".utf8), try JSONEncoder().encode(bad)]
+        for damaged in both {
             defaults.set(damaged, forKey: "assignments")
             let first = remapper(FakeKeyboard())
             XCTAssertTrue(first.foundDamage)
             XCTAssertTrue(first.assign(caps, to: .f18))
             XCTAssertFalse(remapper(FakeKeyboard()).foundDamage, "said once")
         }
-        XCTAssertEqual(defaults.data(forKey: "damagedAssignments1"), Data("{".utf8), "not overwritten by the next one")
-        XCTAssertEqual(defaults.data(forKey: "damagedAssignments2"), try JSONEncoder().encode(bad))
+        XCTAssertEqual(defaults.data(forKey: "damagedAssignments1"), both[0], "not overwritten by the next one")
+        XCTAssertEqual(defaults.data(forKey: "damagedAssignments2"), both[1])
         XCTAssertNil(defaults.object(forKey: "damagedAssignments3"))
     }
 
@@ -674,11 +676,15 @@ private final class FakeGitHub: URLProtocol {
     enum Answer {
         case offline
         case moved(String, status: Int = 302)
-        case file(Data, length: Int?, isCutOff: Bool = false)
+        case file(Data, length: Int?, isCutOff: Bool = false, status: Int = 200)
+        /// Sends the data at once and the end only three seconds later, unless the app has left by then.
+        case slow(Data, length: Int)
         case status(Int)
     }
     nonisolated(unsafe) static var answers: [String: Answer] = [:]
     nonisolated(unsafe) static var asked: [String] = []
+    nonisolated(unsafe) static var wasHeardToTheEnd = false
+    nonisolated(unsafe) private var isStopped = false
 
     static var network: URLSessionConfiguration {
         let configuration = Updater.network
@@ -688,7 +694,7 @@ private final class FakeGitHub: URLProtocol {
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func stopLoading() {}
+    override func stopLoading() { isStopped = true }
     override func startLoading() {
         let url = request.url!
         Self.asked.append("\(request.httpMethod!) \(url.absoluteString)")
@@ -705,13 +711,22 @@ private final class FakeGitHub: URLProtocol {
             }
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocolDidFinishLoading(self)
-        case .file(let data, let length, let isCutOff):
-            client?.urlProtocol(self, didReceive: answer(200, length.map { ["Content-Length": String($0)] } ?? [:]), cacheStoragePolicy: .notAllowed)
+        case .file(let data, let length, let isCutOff, let status):
+            client?.urlProtocol(self, didReceive: answer(status, length.map { ["Content-Length": String($0)] } ?? [:]), cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: data)
             if isCutOff {
                 client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
             } else {
                 client?.urlProtocolDidFinishLoading(self)
+            }
+        case .slow(let data, let length):
+            client?.urlProtocol(self, didReceive: answer(200, ["Content-Length": String(length)]), cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            nonisolated(unsafe) let me = self
+            DispatchQueue.global().asyncAfter(deadline: .now() + 3) {
+                guard !me.isStopped else { return }
+                Self.wasHeardToTheEnd = true
+                me.client?.urlProtocolDidFinishLoading(me)
             }
         case .status(let status):
             client?.urlProtocol(self, didReceive: answer(status), cacheStoragePolicy: .notAllowed)
@@ -823,13 +838,18 @@ final class UpdateTests: XCTestCase {
             ("longer than promised", [address: .file(zip + [0], length: size)]),
             ("no size", [address: .file(zip, length: nil)]),
             ("over http", [address: .moved(http), http: .file(zip, length: size)]),
+            ("404 with a file", [address: .file(zip, length: size, status: 404)]),
+            ("500 with a file", [address: .file(zip, length: size, status: 500)]),
+            ("longer, and it goes on", [address: .slow(zip + [0], length: size)]),
         ]
+        FakeGitHub.wasHeardToTheEnd = false
         for (name, answers) in bad {
             do {
                 _ = try await load(answers)
                 XCTFail(name)
             } catch {}
         }
+        XCTAssertFalse(FakeGitHub.wasHeardToTheEnd, "stops right after the promised size")
     }
 
     func testABadUpdateLeavesTheInstalledCopy() async throws {
