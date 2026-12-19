@@ -42,6 +42,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var isOpen = false
     /// Closes the window, for Escape.
     var closeWindow: () -> Void = {}
+    /// What VoiceOver was told, as long as it is true.
+    private var told: [String] = []
     private var lastUsed = ContinuousClock.now
     /// An update waits until the window is closed or was left alone for five minutes, and never cuts off a choice.
     var isUnused: Bool { isUnused(at: .now) }
@@ -107,6 +109,16 @@ final class AppModel: ObservableObject {
         // Read by now. The next click on the icon says it again if it is still true.
         if loginMessage || message == Self.damaged || message == Self.move { message = nil }
     }
+
+    /// What VoiceOver should say now without being asked: a new message, or that F13 waits for a key. Everything only once.
+    func news() -> String? {
+        let current = [waiting.map(Self.prompt), message].compactMap { $0 }
+        let new = isOpen ? current.filter { !told.contains($0) } : []
+        told = isOpen ? current : told.filter(current.contains)
+        return new.isEmpty ? nil : new.joined(separator: ". ")
+    }
+
+    static func prompt(_ key: FunctionKey) -> String { "Press a key for \(key.name)" }
 
     /// Puts the keys in place wherever they are missing.
     func refresh() {
@@ -190,7 +202,9 @@ final class AppModel: ObservableObject {
         // Decided by the person, so the first start from Applications does not turn it on again.
         if !isOn { defaults.set(true, forKey: "started") }
         do {
-            if isOn { try loginItem.register() } else { try loginItem.unregister() }
+            // Also before turning it on: a login item that is there already may lead to a disk image that was ejected.
+            if !isOn || loginItem.status() == .enabled { try loginItem.unregister() }
+            if isOn { try loginItem.register() }
         } catch {
             NSLog("F13 login item: %@", error.localizedDescription)
         }

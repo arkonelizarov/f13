@@ -38,7 +38,7 @@ struct PanelView: View {
     }
 
     private var title: String {
-        if let key = model.waiting { return "Press a key for \(key.name)" }
+        if let key = model.waiting { return AppModel.prompt(key) }
         return switch model.inUse.count {
         case 0: "No extra keys yet"
         case 1: "1 extra key"
@@ -135,7 +135,6 @@ private struct KeyCap: View {
                 Text(isWaiting ? "Press…" : caption)
                     .font(.system(size: 10, weight: .medium))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
             }
             .padding(.horizontal, 4)
             .frame(maxWidth: .infinity)
@@ -164,9 +163,12 @@ private struct KeyCap: View {
                     .font(.system(size: 8, weight: .bold))
                     .foregroundStyle(.black.opacity(0.7))
                     .frame(width: 20, height: 20)
+                    // Takes clicks a little outside the key too, and no more of the key itself, where a click chooses a new one.
+                    .padding([.top, .trailing], 4)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .offset(x: 4, y: -4)
             .accessibilityLabel("Give \(source) its normal job back")
         }
     }

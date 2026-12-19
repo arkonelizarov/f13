@@ -39,6 +39,40 @@ private extension Process {
     }
 }
 
+final class WindowPlaceTests: XCTestCase {
+    private let size = NSSize(width: 320, height: 200)
+    private let main = WindowPlace.Screen(frame: NSRect(x: 0, y: 0, width: 1440, height: 900), visible: NSRect(x: 0, y: 70, width: 1440, height: 805))
+    private let left = WindowPlace.Screen(frame: NSRect(x: -1000, y: 100, width: 1000, height: 700), visible: NSRect(x: -1000, y: 100, width: 1000, height: 675))
+    private func place(_ icon: NSRect?, _ screens: WindowPlace.Screen...) -> NSRect? { WindowPlace.frame(for: size, icon: icon, screens: screens) }
+
+    func testUnderTheIcon() {
+        XCTAssertEqual(place(NSRect(x: 700, y: 876, width: 40, height: 24), main, left), NSRect(x: 560, y: 669, width: 320, height: 200))
+        XCTAssertEqual(place(NSRect(x: 1400, y: 876, width: 40, height: 24), main, left)?.maxX, 1432, "not over the edge")
+        XCTAssertEqual(place(NSRect(x: -990, y: 776, width: 40, height: 24), main, left)?.minX, -992, "on the icon's own screen")
+    }
+
+    func testInTheCornerWithoutTheIcon() {
+        let corner = NSRect(x: 1112, y: 669, width: 320, height: 200)
+        let hidden = [nil, NSRect.zero, NSRect(x: 0, y: 0, width: 40, height: 24), NSRect(x: 700, y: 900, width: 40, height: 24),
+                      NSRect(x: -3000, y: 876, width: 40, height: 24), NSRect(x: 700, y: 876, width: 0, height: 24)]
+        for icon in hidden { XCTAssertEqual(place(icon, main, left), corner, "\(String(describing: icon))") }
+        XCTAssertNil(place(nil))
+    }
+
+    func testAlwaysWholeOnTheScreen() {
+        for screen in [main, left] {
+            for x in stride(from: screen.frame.minX - 50, through: screen.frame.maxX + 50, by: 25) {
+                for y in [screen.frame.minY, screen.visible.maxY, screen.frame.maxY - 24, screen.frame.maxY] {
+                    let frame = place(NSRect(x: x, y: y, width: 40, height: 24), screen)!
+                    XCTAssertTrue(screen.visible.contains(frame), "\(x) \(y)")
+                }
+            }
+        }
+        let low = WindowPlace.Screen(frame: NSRect(x: 0, y: 0, width: 800, height: 230), visible: NSRect(x: 0, y: 0, width: 800, height: 205))
+        XCTAssertTrue(low.visible.contains(place(nil, low)!))
+    }
+}
+
 @MainActor
 class KeyTestCase: XCTestCase {
     fileprivate var defaults: UserDefaults!
@@ -574,6 +608,67 @@ final class AppModelTests: KeyTestCase {
         second.setAutoLaunch(false)
         XCTAssertFalse(start(inImage: false).autoLaunch)
         XCTAssertEqual(asked, 1)
+    }
+
+    func testAutoLaunchTurnedOnInTheDiskImageIsMadeAnewAfterMoving() {
+        var status = SMAppService.Status.notRegistered, calls: [String] = []
+        let item = LoginItem(status: { status }, register: { calls.append("register"); status = .enabled },
+                             unregister: { calls.append("unregister"); status = .notRegistered })
+        func start(inImage: Bool) -> AppModel {
+            let model = AppModel(defaults: defaults, system: system([]), loginItem: item, isOnReadOnlyDisk: inImage)
+            model.start()
+            return model
+        }
+        start(inImage: true).setAutoLaunch(true)
+        XCTAssertEqual(calls, ["register"])
+        let moved = start(inImage: false)
+        XCTAssertEqual(calls, ["register", "unregister", "register"], "the old one leads to the image")
+        XCTAssertTrue(moved.autoLaunch)
+        XCTAssertNil(moved.message)
+        _ = start(inImage: false)
+        XCTAssertEqual(calls.count, 3, "only at the first start")
+    }
+
+    func testVoiceOverIsToldEverythingOnce() {
+        let model = model(FakeKeyboard())
+        model.message = AppModel.refused
+        XCTAssertNil(model.news(), "nothing while the window is closed")
+        model.message = nil
+        model.opened()
+        XCTAssertNil(model.news())
+
+        model.choose(.f18)
+        XCTAssertEqual(model.news(), "Press a key for F18")
+        XCTAssertNil(model.news())
+        model.pressed(0)
+        XCTAssertEqual(model.news(), "You need that key. Try Caps Lock, right ⌘ or right ⌥.")
+        model.pressed(1)
+        XCTAssertNil(model.news(), "the same message")
+        model.cancel()
+        XCTAssertNil(model.news())
+        model.choose(.f18)
+        XCTAssertEqual(model.news(), "Press a key for F18", "waits anew")
+        model.closed()
+        XCTAssertNil(model.news())
+
+        // A message that stays is not repeated with every opening.
+        model.message = AppModel.refused
+        model.opened()
+        model.message = AppModel.refused
+        XCTAssertEqual(model.news(), AppModel.refused)
+        model.closed()
+        XCTAssertNil(model.news())
+    }
+
+    func testEveryNameFitsOnItsKeyWithoutShrinking() {
+        // The window is 320 wide with 14 at each side, four keys in a row 8 apart, and 4 inside each key.
+        let row: CGFloat = 320 - 2 * 14 - 3 * 8
+        let room: CGFloat = row / 4 - 2 * 4
+        let names = (0...127).compactMap { SourceKey(keyCode: $0)?.name } + ["Press…", "10 keys", "Key FFFF"]
+        for name in names {
+            let width = NSAttributedString(string: name, attributes: [.font: NSFont.systemFont(ofSize: 10, weight: .medium)]).size().width
+            XCTAssertLessThanOrEqual(width, room, name)
+        }
     }
 
     func testAnErrorIsMoreImportantThanMoving() {

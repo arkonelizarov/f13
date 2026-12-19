@@ -51,6 +51,8 @@ case ${1:-} in
 		fi
 	done
 	archive=build/release.noindex/F13.xcarchive
+	info=build/release.noindex/app/F13.app/Contents/Info.plist
+	uuid() { xcrun dwarfdump --uuid "$1" | awk '{ print $2 }'; }
 	rm -rf build/release.noindex build/F13.zip build/F13.dmg
 	mkdir -p build/release.noindex
 	xcodebuild archive -quiet -project F13.xcodeproj -scheme F13 -configuration Release \
@@ -70,6 +72,12 @@ case ${1:-} in
 				exit 1
 			fi
 			echo "Ready: build/F13.zip"
+			# Without these, a crash report of this release cannot be read. No later build removes them.
+			symbols="symbols/$(plutil -extract CFBundleShortVersionString raw "$info")-$(plutil -extract CFBundleVersion raw "$info")"
+			mkdir -p "$symbols"
+			ditto "$archive/dSYMs/F13.app.dSYM" "$symbols/F13.app.dSYM"
+			[[ $(uuid "$symbols/F13.app.dSYM") == "$(uuid build/release.noindex/app/F13.app/Contents/MacOS/F13)" ]] ||
+				{ echo "The debug symbols belong to another build." >&2; exit 1; }
 			# Holds the same app. The image itself is not signed: Xcode signs only apps with a certificate that Apple keeps.
 			scripts/dmg/dmg.sh build/release.noindex/app/F13.app build/F13.dmg
 			exit 0

@@ -31,7 +31,9 @@ targets:
         CFBundleIconFile: F13
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.utilities
         LSUIElement: true
+        NSHumanReadableCopyright: Copyright © 2026 F13 authors. MIT License.
         F13Team: $(DEVELOPMENT_TEAM)
         F13UpdateRepository: $(F13_UPDATE_REPOSITORY)
     settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: co.superdone.f13 } }

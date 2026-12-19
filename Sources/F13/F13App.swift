@@ -29,7 +29,7 @@ final class F13App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         item.button?.action = #selector(toggle)
         item.button?.sendAction(on: .leftMouseDown)
         motion.$position.sink { [item] in item.button?.image = Logo.menuBarImage($0) }.store(in: &watching)
-        model.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] in self?.updateIcon() }.store(in: &watching)
+        model.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] in self?.modelChanged() }.store(in: &watching)
         updateIcon()
         panel.delegate = self
         model.closeWindow = { [weak self] in self?.hide() }
@@ -54,6 +54,11 @@ final class F13App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             && event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
     }
 
+    private func modelChanged() {
+        updateIcon()
+        if let news = model.news() { AccessibilityNotification.Announcement(news).post() }
+    }
+
     private func updateIcon() {
         motion.move(to: model.waiting != nil ? Logo.waiting : !model.inUse.isEmpty ? Logo.full : Logo.empty)
         item.button?.setAccessibilityLabel("F13: \(model.inUse.count) in use")
@@ -69,15 +74,19 @@ final class F13App: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func show() {
         guard !panel.isVisible else { return panel.makeKeyAndOrderFront(nil) }
-        guard let icon = item.button?.window?.frame, let screen = item.button?.window?.screen ?? .main else { return }
         model.opened()
-        panel.open(below: icon, on: screen)
+        panel.open(below: item.isVisible ? item.button?.window?.frame : nil)
+        // The button drops its highlight when the mouse goes up, which ends its own event loop.
+        RunLoop.main.perform(inModes: [.default]) { [weak self] in
+            MainActor.assumeIsolated { if let self, self.panel.isVisible { self.item.button?.highlight(true) } }
+        }
     }
 
     private func hide() {
         guard panel.isVisible else { return }
         lastClosed = .now
         panel.orderOut(nil)
+        item.button?.highlight(false)
         model.closed()
     }
 
@@ -92,6 +101,8 @@ private final class Panel: NSPanel {
         let shape = RoundedRectangle(cornerRadius: 12)
         contentViewController = NSHostingController(rootView: PanelView(model: model).clipShape(shape)
             .overlay(shape.strokeBorder(.primary.opacity(0.12), lineWidth: 0.5)))
+        // Not on the screen: VoiceOver says it.
+        title = "F13"
         isOpaque = false
         backgroundColor = .clear
         hasShadow = true
@@ -104,11 +115,11 @@ private final class Panel: NSPanel {
 
     override var canBecomeKey: Bool { true }
 
-    func open(below icon: NSRect, on screen: NSScreen) {
-        guard let size = contentViewController?.view.fittingSize else { return }
-        let area = screen.visibleFrame
-        let x = min(max(icon.midX - size.width / 2, area.minX + 8), area.maxX - size.width - 8)
-        setFrame(NSRect(x: x, y: min(icon.minY, area.maxY) - 6 - size.height, width: size.width, height: size.height), display: true)
+    func open(below icon: NSRect?) {
+        let screens = ([NSScreen.main].compactMap { $0 } + NSScreen.screens).map { WindowPlace.Screen(frame: $0.frame, visible: $0.visibleFrame) }
+        guard let size = contentViewController?.view.fittingSize,
+              let frame = WindowPlace.frame(for: size, icon: icon, screens: screens) else { return }
+        setFrame(frame, display: true)
         makeKeyAndOrderFront(nil)
         invalidateShadow()
     }
