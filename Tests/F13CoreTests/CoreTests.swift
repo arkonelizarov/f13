@@ -905,12 +905,17 @@ final class UnpackTests: XCTestCase {
         let source = folder.appending(path: "Some.app"), zip = folder.appending(path: "Some.zip")
         try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
         try Data(count: bytes).write(to: source.appending(path: "big"))
-        let pack = Process()
-        pack.executableURL = URL(filePath: "/usr/bin/ditto")
-        pack.arguments = ["-c", "-k", "--norsrc", "--keepParent", source.path, zip.path]
-        try pack.run()
-        pack.waitUntilExit()
+        try run("/usr/bin/ditto", "-c", "-k", "--norsrc", "--noextattr", "--keepParent", source.path, zip.path)
         return zip
+    }
+    private func run(_ tool: String, _ arguments: String..., in place: URL? = nil) throws {
+        let process = Process()
+        process.executableURL = URL(filePath: tool)
+        process.arguments = arguments
+        process.currentDirectoryURL = place
+        try process.run()
+        process.waitUntilExit()
+        XCTAssertEqual(process.terminationStatus, 0, tool)
     }
     private func fails(_ expected: Unpack.Failure, _ work: () async throws -> Void) async {
         do {
@@ -957,6 +962,41 @@ final class UnpackTests: XCTestCase {
         let zip = folder.appending(path: "hidden.zip"), out = folder.appending(path: "out")
         try XCTUnwrap(Data(base64Encoded: "UEsDBBQAAAAAAAAAIVwAAAAAAAAAAAAAAAAIAAAARjEzLmFwcC9QSwMEFAAAAAAAAAAhXAAAAAAAAAAAAAAAAA8AAABGMTMuYXBwL2hpZGRlbi9QSwMEFAAAAAgAAAAhXCWztxZBAAAAUMMAABIAAABGMTMuYXBwL2hpZGRlbi9iaWftwQENAAAAwqD3T20PBxQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABPBlBLAQIUAxQAAAAAAAAAIVwAAAAAAAAAAAAAAAAIAAAAAAAAAAAAAADtQQAAAABGMTMuYXBwL1BLAQIUAxQAAAAAAAAAIVwAAAAAAAAAAAAAAAAPAAAAAAAAAAAAAADAQCYAAABGMTMuYXBwL2hpZGRlbi9QSwECFAMUAAAACAAAACFcJbO3FkEAAABQwwAAEgAAAAAAAAAAAAAApIFTAAAARjEzLmFwcC9oaWRkZW4vYmlnUEsFBgAAAAADAAMAswAAAMQAAAAAAA==")).write(to: zip)
         await fails(.damaged) { try await Unpack.zip(zip, to: out, maxSize: 10_000) }
+        Unpack.remove(out)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: out.path))
+    }
+
+    func testEverythingInTheArchiveCountsAndCanBeRemoved() async throws {
+        let inner = folder.appending(path: "inner"), file = inner.appending(path: "file"), zip = folder.appending(path: "all.zip"), out = folder.appending(path: "out")
+        defer { try? run("/bin/chmod", "-R", "-N", folder.path) }
+        try FileManager.default.createDirectory(at: inner.appending(path: "kept"), withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: file)
+        try Data("x".utf8).write(to: inner.appending(path: "kept/file"))
+        try Data(count: 3_000_000).write(to: file.appending(path: "..namedfork/rsrc"))
+        try run("/bin/chmod", "+a", "everyone deny delete,delete_child,writesecurity", inner.appending(path: "kept").path)
+        try run("/usr/bin/ditto", "-c", "-k", "--rsrc", "--acl", "--sequesterRsrc", inner.path, zip.path)
+        await fails(.tooLarge) { try await Unpack.zip(zip, to: out, maxSize: 1_000_000) }
+        Unpack.remove(out)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: out.path))
+        // Now the limit does not end it early.
+        try await Unpack.zip(zip, to: out, maxSize: 10_000_000)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: out.appending(path: "kept/file").path))
+        Unpack.remove(out)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: out.path))
+    }
+
+    func testFilesThatMacOSDoesNotShowCountToo() async throws {
+        let inner = folder.appending(path: "inner"), out = folder.appending(path: "out")
+        let large = folder.appending(path: "large.zip"), locked = folder.appending(path: "locked.zip")
+        try FileManager.default.createDirectory(at: inner.appending(path: "._locked"), withIntermediateDirectories: true)
+        try Data(count: 3_000_000).write(to: inner.appending(path: "._large"))
+        try Data("x".utf8).write(to: inner.appending(path: "._locked/file"))
+        try run("/usr/bin/zip", "-q", large.path, "._large", in: inner)
+        await fails(.tooLarge) { try await Unpack.zip(large, to: out, maxSize: 1_000_000) }
+        try await Unpack.zip(large, to: out, maxSize: 3_000_000)
+        try FileManager.default.setAttributes([.posixPermissions: 0o300], ofItemAtPath: inner.appending(path: "._locked").path)
+        try run("/usr/bin/zip", "-q", locked.path, "._locked", "._locked/file", in: inner)
+        await fails(.damaged) { try await Unpack.zip(locked, to: out, maxSize: 3_000_000) }
         Unpack.remove(out)
         XCTAssertFalse(FileManager.default.fileExists(atPath: out.path))
     }
