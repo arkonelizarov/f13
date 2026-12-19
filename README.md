@@ -8,7 +8,7 @@
 
 F13 is a free, open-source Mac app that turns Caps Lock, right ⌘ and other spare keys into shortcut keys.
 
-### [Download for Mac](https://github.com/arkonelizarov/f13/releases/latest/download/F13.zip)
+### [Download for Mac](https://github.com/arkonelizarov/f13/releases/latest/download/F13.dmg)
 
 <img src="docs/screenshot.png" width="440" alt="The F13 window: eight function keys, two of them in use as right Command and Caps Lock">
 
@@ -26,7 +26,7 @@ That's all. One small window in the menu bar, and you can switch off auto-launch
 
 ## Get started
 
-1. [Download F13](https://github.com/arkonelizarov/f13/releases/latest/download/F13.zip), move it to Applications and open it.
+1. [Download F13](https://github.com/arkonelizarov/f13/releases/latest/download/F13.dmg), open it and drag F13 to Applications. Then open F13 there.
 2. Click a key in the window, then press the one to give away.
 3. Use the new key wherever an app lets you choose a shortcut.
 

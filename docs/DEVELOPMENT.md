@@ -7,7 +7,7 @@ You need Xcode and XcodeGen (`brew install xcodegen`).
 | `scripts/build.sh` | Builds F13 for this Mac. `--install` also copies it to Applications. |
 | `scripts/build.sh --test` | Runs the tests. They use made-up keyboards and never touch real keys. |
 | `scripts/build.sh --screenshot` | Draws the window and the logo into `build/pictures` and updates those in `docs`, without opening anything. |
-| `scripts/build.sh --release` | Makes `build/F13.zip`, signed and notarized, for any Mac. |
+| `scripts/build.sh --release` | Makes `build/F13.dmg`, which people download, and `build/F13.zip`, which updates use. Both hold the same signed and notarized app. |
 
 A release needs `Config/Local.xcconfig`; see `Config/Signing.xcconfig` for what goes into it.
 
