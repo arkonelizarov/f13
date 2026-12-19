@@ -27,10 +27,13 @@ final class AppModel: ObservableObject {
     /// After moving from a version that did not say whether Auto-launch was on.
     static let askLogin = "Turn on Auto-launch to keep your keys after a restart."
     static let loginRefused = "Could not change Auto-launch."
+    static let move = "Move F13 to Applications."
     static let damaged = "Saved keys were damaged. Please choose them again."
     private let defaults: UserDefaults
     private let system: KeyboardSystem
     private let loginItem: LoginItem
+    /// True in the disk image, and where macOS runs an app that was opened in Downloads. F13 will not stay there.
+    private let isOnReadOnlyDisk: Bool
     private let remapper: Remapper
     private let updater: Updater
     private let capture = KeyCapture()
@@ -44,19 +47,27 @@ final class AppModel: ObservableObject {
     var isUnused: Bool { isUnused(at: .now) }
     func isUnused(at now: ContinuousClock.Instant) -> Bool { waiting == nil && (!isOpen || now - lastUsed > .seconds(300)) }
 
-    init(defaults: UserDefaults = .standard, system: KeyboardSystem = .mac, loginItem: LoginItem = .mac) {
+    init(defaults: UserDefaults = .standard, system: KeyboardSystem = .mac, loginItem: LoginItem = .mac,
+         isOnReadOnlyDisk: Bool = AppModel.isOnReadOnlyDisk(Bundle.main.bundleURL)) {
         func info(_ key: String) -> String { Bundle.main.object(forInfoDictionaryKey: key) as? String ?? "" }
         self.defaults = defaults
         self.system = system
         self.loginItem = loginItem
+        self.isOnReadOnlyDisk = isOnReadOnlyDisk
         remapper = Remapper(defaults: defaults, system: system)
         autoUpdate = defaults.object(forKey: "autoUpdate") as? Bool ?? true
         updater = Updater(repository: info("F13UpdateRepository"), team: info("F13Team"))
     }
 
+    /// Not whether the folder can be written to: without an administrator's rights, Applications cannot either.
+    nonisolated static func isOnReadOnlyDisk(_ app: URL) -> Bool {
+        (try? app.resourceValues(forKeys: [.volumeIsReadOnlyKey]).volumeIsReadOnly) ?? false
+    }
+
     /// Called once by the running app; tests and screenshots do without it.
     func start() {
-        if !defaults.bool(forKey: "started") {
+        // Where F13 does not stay, this does not count as the first start.
+        if !defaults.bool(forKey: "started"), !isOnReadOnlyDisk {
             defaults.set(true, forKey: "started")
             setAutoLaunch(true)
         }
@@ -86,13 +97,15 @@ final class AppModel: ObservableObject {
         autoLaunch = loginItem.status() == .enabled
         refresh()
         if message == Self.askLogin { defaults.removeObject(forKey: "askAutoLaunch") }
+        // Anything else is more important.
+        if message == nil, isOnReadOnlyDisk { message = Self.move }
     }
 
     func closed() {
         isOpen = false
         cancel()
         // Read by now. The next click on the icon says it again if it is still true.
-        if loginMessage || message == Self.damaged { message = nil }
+        if loginMessage || message == Self.damaged || message == Self.move { message = nil }
     }
 
     /// Puts the keys in place wherever they are missing.
@@ -174,6 +187,8 @@ final class AppModel: ObservableObject {
         lastUsed = .now
         if loginMessage { message = nil }
         defaults.removeObject(forKey: "askAutoLaunch")
+        // Decided by the person, so the first start from Applications does not turn it on again.
+        if !isOn { defaults.set(true, forKey: "started") }
         do {
             if isOn { try loginItem.register() } else { try loginItem.unregister() }
         } catch {

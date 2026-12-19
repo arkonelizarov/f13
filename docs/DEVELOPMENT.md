@@ -33,7 +33,8 @@ flowchart LR
   writes it. `F13Core` knows nothing of the window, and the tests give it made-up keyboards.
 - **From start to end.** F13 quits any other running copy of itself, also one with the old identifier (`Copies.swift`: the copy
   that was started last stays), brings old settings over, sets the keys, and then waits for
-  keyboards, for waking up and for the window. Quitting does not take the keys back.
+  keyboards, for waking up and for the window. Quitting does not take the keys back. Opened from the disk image, F13 works
+  but asks to be moved, and does not turn Auto-launch on.
 - **Other processes.** Only for an update: `ditto` unpacks it and is stopped if that takes over a minute. A short `sh` script
   opens the new copy once the old one is gone, then ends.
 

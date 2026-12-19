@@ -1,11 +1,17 @@
 #!/bin/bash
 # Packs an app into the disk image people download: they open it and drag the app to Applications.
 # The same for every Superdone app; only the app's name and icon differ. Uses only what macOS and Xcode have.
-# Usage: dmg.sh <Name.app> <Name.dmg>. Sign and notarize the app before, and the image after.
+# Usage: dmg.sh [--sign <Developer ID Application identity>] <Name.app> <Name.dmg>
+# Have Apple notarize the app before. A signed image can then be notarized too; without --sign it is not signed.
 set -euo pipefail
+identity=
+if [[ ${1:-} == --sign ]]; then
+	identity=${2:?Usage: dmg.sh --sign <identity> <Name.app> <Name.dmg>}
+	shift 2
+fi
 here=$(cd "$(dirname "$0")" && pwd)
-app=${1:?Usage: dmg.sh <Name.app> <Name.dmg>}
-out=${2:?Usage: dmg.sh <Name.app> <Name.dmg>}
+app=${1:?Usage: dmg.sh [--sign <identity>] <Name.app> <Name.dmg>}
+out=${2:?Usage: dmg.sh [--sign <identity>] <Name.app> <Name.dmg>}
 app=${app%/}
 bundle=$(basename "$app")
 name=${bundle%.app}
@@ -21,7 +27,15 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/dmg.XXXXXX")
 mv "$work" "$work.noindex"
 work=$work.noindex
 disk=
+mount=/Volumes/$name
+# Stopped while the image was being attached, the script doesn't know its disk yet, but macOS does.
+attached() {
+	hdiutil info 2>/dev/null | awk -v work="$(basename "$work")" '
+		/^image-path/ { mine = index($0, work) }
+		mine && /^\/dev\// { print $1; exit }'
+}
 eject() {
+	[[ -n $disk ]] || disk=$(attached)
 	[[ -n $disk ]] || return 0
 	# macOS may know only the copy in Applications.
 	"$lsregister" -u "$mount/$bundle" >/dev/null 2>&1 || true
@@ -67,5 +81,14 @@ attach "$work/ready.dmg" -readonly
 codesign --verify --deep --strict "$mount/$bundle"
 diff -r "$app" "$mount/$bundle"
 eject
+if [[ -n $identity ]]; then
+	codesign --sign "$identity" --timestamp "$work/ready.dmg"
+	codesign --verify --strict "$work/ready.dmg"
+fi
 mv -f "$work/ready.dmg" "$out"
 echo "Ready: $out"
+if [[ -n $identity ]]; then
+	echo "The image is signed. Notarize it and staple the ticket next."
+else
+	echo "The image is not signed. The app inside is."
+fi

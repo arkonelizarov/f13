@@ -542,6 +542,73 @@ final class AppModelTests: KeyTestCase {
         XCTAssertEqual(asked, 1)
     }
 
+    func testInTheDiskImageF13AsksToBeMovedAndLeavesAutoLaunchAlone() {
+        var status = SMAppService.Status.notRegistered, asked = 0
+        let item = LoginItem(status: { status }, register: { asked += 1; status = .enabled }, unregister: { status = .notRegistered })
+        let keyboard = FakeKeyboard()
+        func start(inImage: Bool) -> AppModel {
+            let model = AppModel(defaults: defaults, system: system([keyboard]), loginItem: item, isOnReadOnlyDisk: inImage)
+            model.start()
+            return model
+        }
+        let image = start(inImage: true)
+        XCTAssertNil(image.message, "only once the window opens")
+        for _ in 0..<2 {
+            image.opened()
+            XCTAssertEqual(image.message, "Move F13 to Applications.")
+            image.closed()
+            XCTAssertNil(image.message)
+        }
+        XCTAssertFalse(image.autoLaunch)
+        XCTAssertEqual(asked, 0)
+
+        let moved = start(inImage: false)
+        XCTAssertTrue(moved.autoLaunch, "this is the first start")
+        XCTAssertEqual(asked, 1)
+        moved.opened()
+        XCTAssertNil(moved.message)
+
+        // Turned off by the person, wherever that was.
+        defaults.removeObject(forKey: "started")
+        let second = start(inImage: true)
+        second.setAutoLaunch(false)
+        XCTAssertFalse(start(inImage: false).autoLaunch)
+        XCTAssertEqual(asked, 1)
+    }
+
+    func testAnErrorIsMoreImportantThanMoving() {
+        defaults.set(Data("{".utf8), forKey: "assignments")
+        let item = LoginItem(status: { .notRegistered }, register: {}, unregister: {})
+        let model = AppModel(defaults: defaults, system: system([FakeKeyboard()]), loginItem: item, isOnReadOnlyDisk: true)
+        model.start()
+        model.opened()
+        XCTAssertEqual(model.message, AppModel.damaged)
+        model.closed()
+        model.opened()
+        XCTAssertEqual(model.message, AppModel.move)
+    }
+
+    func testKnowsAReadOnlyDisk() throws {
+        func hdiutil(_ arguments: String...) throws {
+            let process = Process()
+            process.executableURL = URL(filePath: "/usr/bin/hdiutil")
+            process.arguments = arguments + ["-quiet"]
+            try process.run()
+            process.finish()
+            XCTAssertEqual(process.terminationStatus, 0, arguments[0])
+        }
+        // A real image. macOS does not call its own system disk read-only, so that cannot stand in for one.
+        let content = folder.appending(path: "content"), place = folder.appending(path: "place"), image = folder.appending(path: "test.dmg")
+        try FileManager.default.createDirectory(at: content.appending(path: "Some.app"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        try hdiutil("create", "-srcfolder", content.path, "-volname", "F13Test", "-format", "UDZO", image.path)
+        try hdiutil("attach", image.path, "-nobrowse", "-noautoopen", "-readonly", "-mountpoint", place.path)
+        defer { try? hdiutil("detach", place.path, "-force") }
+        XCTAssertTrue(AppModel.isOnReadOnlyDisk(place.appending(path: "Some.app")))
+        XCTAssertFalse(AppModel.isOnReadOnlyDisk(folder))
+        XCTAssertFalse(AppModel.isOnReadOnlyDisk(folder.appending(path: "nowhere")))
+    }
+
     func testAutoLaunchIsOnlyAskedAboutIfItIsNotKnown() {
         defaults.set(true, forKey: "started")
         defaults.set(true, forKey: "askAutoLaunch")
