@@ -31,6 +31,8 @@ public struct KeyboardSystem {
 public final class Remapper {
     /// The keys that act as each function key, whoever set them.
     public private(set) var inUse: [FunctionKey: [UInt64]] = [:]
+    /// The saved keys could not be read, or not all of them. What was saved stays under another name.
+    public let foundDamage: Bool
     private var assignments: Assignments
     private var isPaused = false
     private let system: KeyboardSystem
@@ -39,8 +41,12 @@ public final class Remapper {
     public init(defaults: UserDefaults, system: KeyboardSystem) {
         self.defaults = defaults
         self.system = system
-        assignments = defaults.data(forKey: "assignments").flatMap { try? JSONDecoder().decode(Assignments.self, from: $0) } ?? Assignments()
+        let saved = defaults.object(forKey: "assignments")
+        let read = (saved as? Data).flatMap { try? JSONDecoder().decode(Assignments.self, from: $0) }
+        assignments = read ?? Assignments()
         assignments.dropUnknownKeys()
+        foundDamage = saved != nil && read?.chosen != assignments.chosen
+        if foundDamage { defaults.set(saved, forKey: "damagedAssignments") }
     }
 
     /// Puts the keys in place wherever they are missing. False if macOS refused.

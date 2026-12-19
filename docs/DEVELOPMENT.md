@@ -39,6 +39,7 @@ flowchart LR
 | Data | Where | Who reads it |
 | --- | --- | --- |
 | Chosen keys, other tools' entries that were put aside, switches | `~/Library/Preferences/co.superdone.f13.plist` | F13 |
+| Saved keys that could not be read, kept as they were | `damagedAssignments` in the same file | Nobody; for a person to look at |
 | An update on its way | `F13-update-…` in the temporary folder, removed afterwards | F13 |
 
 **Network.** Only GitHub, and only with auto-update on: `api.github.com` for the latest release, then the address of its
@@ -49,8 +50,8 @@ flowchart LR
 | From outside | Checked in |
 | --- | --- |
 | GitHub's answer | `Release.swift`: size, version, https |
-| The downloaded archive | `Unpack.swift`: size and time. `Updater.verify`: signature, team, identifier, notarization, version |
-| Saved settings | `Assignments.dropUnknownKeys` |
+| The downloaded archive | `Unpack.swift`: size, time, only readable folders, the app is no link. `Updater.verify`: signature, team, identifier, notarization, version |
+| Saved settings | `Remapper.init`, `Assignments.dropUnknownKeys`; damage is mentioned once in the window |
 | Mappings of other tools | `SystemKeyboard.parse`, then kept as they are |
 
 **Decisions that are hard to undo**

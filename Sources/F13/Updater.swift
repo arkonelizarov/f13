@@ -65,7 +65,7 @@ final class Updater {
         clearing?.cancel()
         onNote("Checking…")
         let folder = FileManager.default.temporaryDirectory.appending(path: "F13-update-" + UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: folder) }
+        defer { Unpack.remove(folder) }
         do {
             let release = try await latestRelease()
             if current < release.version {
@@ -80,7 +80,7 @@ final class Updater {
                 try await whenUnused(check: { try await verify(app, version: release.version) }, install: {
                     try install(app)
                     // Quitting skips the usual cleanup.
-                    try? FileManager.default.removeItem(at: folder)
+                    Unpack.remove(folder)
                     NSApp.terminate(nil)
                 })
                 onNote(nil)
@@ -139,8 +139,7 @@ final class Updater {
         try zip.write(to: file)
         let unpacked = folder.appending(path: "unpacked")
         try await Unpack.zip(file, to: unpacked, maxSize: Release.maxSize)
-        let app = unpacked.appending(path: "F13.app")
-        guard FileManager.default.fileExists(atPath: app.path) else { throw UpdateError("The download is not an F13 app.") }
+        guard let app = Unpack.app(named: "F13.app", in: unpacked) else { throw UpdateError("The download is not an F13 app.") }
         return app
     }
 

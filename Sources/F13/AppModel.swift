@@ -26,6 +26,7 @@ final class AppModel: ObservableObject {
     /// After moving from a version that did not say whether Auto-launch was on.
     static let askLogin = "Turn on Auto-launch to keep your keys after a restart."
     static let loginRefused = "Could not change Auto-launch."
+    static let damaged = "Saved keys were damaged. Please choose them again."
     private let defaults: UserDefaults
     private let system: KeyboardSystem
     private let loginItem: LoginItem
@@ -63,6 +64,7 @@ final class AppModel: ObservableObject {
             defaults.removeObject(forKey: "askAutoLaunch")
             if !autoLaunch { message = Self.askLogin }
         }
+        if remapper.foundDamage { message = Self.damaged }
         refresh()
         watcher = KeyboardWatcher { [weak self] in self?.refresh(after: [1, 4]) }
         // Another tool may set its own keys at login, a little after F13.
@@ -88,7 +90,7 @@ final class AppModel: ObservableObject {
         isOpen = false
         cancel()
         // Read by now. The next click on the icon says it again if it is still true.
-        if loginMessage { message = nil }
+        if loginMessage || message == Self.damaged { message = nil }
     }
 
     /// Puts the keys in place wherever they are missing.

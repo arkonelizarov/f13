@@ -306,6 +306,27 @@ final class CoreTests: KeyTestCase {
         XCTAssertFalse(Version("0.1.3")! < Version("v0.1.3.0")!, "the same version is not newer")
     }
 
+    func testDamagedSettingsAreKeptAside() throws {
+        var bad = Assignments()
+        bad.choose(letterA, as: .f13)
+        for damaged in [Data("{".utf8), try JSONEncoder().encode(bad)] {
+            defaults.set(damaged, forKey: "assignments")
+            let first = remapper(FakeKeyboard())
+            XCTAssertTrue(first.foundDamage)
+            XCTAssertTrue(first.assign(caps, to: .f18))
+            XCTAssertEqual(defaults.data(forKey: "damagedAssignments"), damaged)
+            XCTAssertFalse(remapper(FakeKeyboard()).foundDamage, "said once")
+            XCTAssertEqual(defaults.data(forKey: "damagedAssignments"), damaged, "still there")
+        }
+    }
+
+    func testSettingsThatAreFineOrMissingAreNotCalledDamaged() {
+        XCTAssertFalse(remapper(FakeKeyboard()).foundDamage)
+        _ = remapper(FakeKeyboard()).assign(caps, to: .f18)
+        XCTAssertFalse(remapper(FakeKeyboard()).foundDamage)
+        XCTAssertNil(defaults.object(forKey: "damagedAssignments"))
+    }
+
     func testSettingsOfVersion010AreRead() {
         defaults.set(Data(#"{"chosen":[30064771129,18],"released":[30064771303],"lifted":{},"earlier":{}}"#.utf8), forKey: "assignments")
         let keyboard = FakeKeyboard()
@@ -479,6 +500,23 @@ final class AppModelTests: KeyTestCase {
         XCTAssertEqual(asked, 0)
         XCTAssertFalse(model.autoLaunch)
         XCTAssertEqual(model.message, AppModel.askLogin)
+    }
+
+    func testDamagedKeysAreMentionedOnce() {
+        defaults.set(true, forKey: "started")
+        defaults.set(Data("{".utf8), forKey: "assignments")
+        let item = LoginItem(status: { .enabled }, register: {}, unregister: {})
+        func start() -> AppModel {
+            let model = AppModel(defaults: defaults, system: system([FakeKeyboard()]), loginItem: item)
+            model.start()
+            return model
+        }
+        let model = start()
+        model.opened()
+        XCTAssertEqual(model.message, AppModel.damaged, "still there when the window opens")
+        model.closed()
+        XCTAssertNil(model.message)
+        XCTAssertNil(start().message)
     }
 
     func testAnUpdateWaitsUntilF13IsNotInUse() {
@@ -764,13 +802,8 @@ final class UnpackTests: XCTestCase {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     }
     override func tearDownWithError() throws {
-        // A damaged archive may hold a folder that nobody may change.
-        let allow = Process()
-        allow.executableURL = URL(filePath: "/bin/chmod")
-        allow.arguments = ["-R", "u+rwX", folder.path]
-        try allow.run()
-        allow.waitUntilExit()
-        try FileManager.default.removeItem(at: folder)
+        Unpack.remove(folder)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
     }
 
     private func makeZip(bytes: Int) throws -> URL {
@@ -810,19 +843,37 @@ final class UnpackTests: XCTestCase {
         let outside = folder.appending(path: "outside")
         try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
         let archives = [
-            // "../outside.txt"
             "UEsDBBQAAAAAAChik12DFtyMAQAAAAEAAAAOAAAALi4vb3V0c2lkZS50eHR4UEsBAhQDFAAAAAAAKGKTXYMW3IwBAAAAAQAAAA4AAAAAAAAAAAAAAIABAAAAAC4uL291dHNpZGUudHh0UEsFBgAAAAABAAEAPAAAAC0AAAAAAA==",
-            // A link "out" to "../outside", then a file "out/outside.txt".
             "UEsDBAoAAAAAAChik10GUP3wCgAAAAoAAAADAAAAb3V0Li4vb3V0c2lkZVBLAwQUAAAAAAAoYpNdgxbcjAEAAAABAAAADwAAAG91dC9vdXRzaWRlLnR4dHhQSwECHgMKAAAAAAAoYpNdBlD98AoAAAAKAAAAAwAAAAAAAAAAAAAA7aEAAAAAb3V0UEsBAhQDFAAAAAAAKGKTXYMW3IwBAAAAAQAAAA8AAAAAAAAAAAAAAIABKwAAAG91dC9vdXRzaWRlLnR4dFBLBQYAAAAAAgACAG4AAABZAAAAAAA=",
         ]
         for (number, text) in archives.enumerated() {
             let zip = folder.appending(path: "\(number).zip")
             try XCTUnwrap(Data(base64Encoded: text)).write(to: zip)
-            // Refusing the whole archive is fine too.
-            try? await Unpack.zip(zip, to: folder.appending(path: "in\(number)"), maxSize: 1000)
+            do {
+                try await Unpack.zip(zip, to: folder.appending(path: "in\(number)"), maxSize: 1000)
+                XCTAssertEqual(number, 0, "the second one must be refused")
+            } catch { XCTAssertEqual(error as? Unpack.Failure, .damaged) }
             XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appending(path: "outside.txt").path))
             XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: outside.path), [])
         }
+    }
+
+    func testAFolderThatCannotBeReadIsRefusedAndRemoved() async throws {
+        let zip = folder.appending(path: "hidden.zip"), out = folder.appending(path: "out")
+        try XCTUnwrap(Data(base64Encoded: "UEsDBBQAAAAAAAAAIVwAAAAAAAAAAAAAAAAIAAAARjEzLmFwcC9QSwMEFAAAAAAAAAAhXAAAAAAAAAAAAAAAAA8AAABGMTMuYXBwL2hpZGRlbi9QSwMEFAAAAAgAAAAhXCWztxZBAAAAUMMAABIAAABGMTMuYXBwL2hpZGRlbi9iaWftwQENAAAAwqD3T20PBxQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABPBlBLAQIUAxQAAAAAAAAAIVwAAAAAAAAAAAAAAAAIAAAAAAAAAAAAAADtQQAAAABGMTMuYXBwL1BLAQIUAxQAAAAAAAAAIVwAAAAAAAAAAAAAAAAPAAAAAAAAAAAAAADAQCYAAABGMTMuYXBwL2hpZGRlbi9QSwECFAMUAAAACAAAACFcJbO3FkEAAABQwwAAEgAAAAAAAAAAAAAApIFTAAAARjEzLmFwcC9oaWRkZW4vYmlnUEsFBgAAAAADAAMAswAAAMQAAAAAAA==")).write(to: zip)
+        await fails(.damaged) { try await Unpack.zip(zip, to: out, maxSize: 10_000) }
+        Unpack.remove(out)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: out.path))
+    }
+
+    func testALinkIsNotAnApp() throws {
+        let app = folder.appending(path: "F13.app")
+        XCTAssertNil(Unpack.app(named: "F13.app", in: folder))
+        try FileManager.default.createSymbolicLink(at: app, withDestinationURL: URL(filePath: "/System/Applications/Calculator.app"))
+        XCTAssertNil(Unpack.app(named: "F13.app", in: folder))
+        try FileManager.default.removeItem(at: app)
+        try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
+        XCTAssertEqual(Unpack.app(named: "F13.app", in: folder), app)
     }
 
     func testRandomArchivesAreUnpackedOrRefused() async throws {
