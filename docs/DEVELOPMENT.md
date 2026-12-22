@@ -11,9 +11,10 @@ You need Xcode and XcodeGen (`brew install xcodegen`).
 
 A release needs `Config/Local.xcconfig`; see `Config/Signing.xcconfig` for what goes into it.
 
-Each release raises the build number (`CURRENT_PROJECT_VERSION` in `project.yml`) by exactly one and never resets it.
-The version is shown as Apple shows it, such as "1.0.0 (9)": in the app, in the release title ("F13 1.0.0 (9)") and in
-the release notes. The tag and the file names have no build number: `v1.0.0`, `F13.dmg`, `F13.zip`.
+The build number (`CURRENT_PROJECT_VERSION` in `project.yml`) is the release's place among all of F13's releases on
+GitHub: 0.1.0 was 1, 1.0.1 is 8. Each release raises it by exactly one and never resets it. The version is shown as
+Apple shows it, such as "1.0.1 (8)": in the app, in the release title ("F13 1.0.1 (8)") and in the release notes. The
+tag and the file names have no build number: `v1.0.1`, `F13.dmg`, `F13.zip`.
 
 ## Architecture
 

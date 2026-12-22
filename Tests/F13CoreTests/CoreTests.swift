@@ -782,7 +782,7 @@ final class AppModelTests: KeyTestCase {
         let updater = Updater(repository: "example/example", team: "ABCDE12345")
         for path in ["/System/Applications/Calculator.app", "/nowhere/F13.app"] {
             do {
-                try await updater.verify(URL(filePath: path), version: Version("1")!)
+                try await updater.verify(URL(filePath: path), version: Version("1")!, over: Build(version: "0.1.0", number: "1")!)
                 XCTFail("\(path) was accepted")
             } catch {}
         }
