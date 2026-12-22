@@ -22,7 +22,7 @@ F13 is a free, open-source Mac app that turns Caps Lock, right ⌘ and other spa
 - **It stays.** After restarts, sleep and on every keyboard you connect. For that, F13 opens when you log in.
 - **Auto-update.** Once an hour F13 asks GitHub for a new version, so GitHub sees your IP address, as any website does. F13 sends nothing else about you.
 
-That's all. One small window in the menu bar, and you can switch off auto-launch. No permissions, and nothing you type in other apps is read.
+That's all. One small window in the menu bar, and you can switch off auto-launch. No permissions, and nothing you type in other apps is read. Every release passes its tests and a separate security review before it reaches you.
 
 ## Get started
 
