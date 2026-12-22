@@ -24,3 +24,28 @@ public struct Version: Comparable, CustomStringConvertible, Sendable {
 
     public static func == (a: Version, b: Version) -> Bool { !(a < b) && !(b < a) }
 }
+
+/// A version with its build number, written the way Apple writes it: "1.0.2 (12)". The build number counts every
+/// release and only ever goes up.
+public struct Build: Equatable, CustomStringConvertible, Sendable {
+    public let version: Version
+    public let number: Int
+
+    /// Three numbers for the version and a plain whole number above zero for the build, nothing else.
+    public init?(version text: String?, number: String?) {
+        guard let text, let version = Version(text), version.parts.count == 3, version.description == text,
+              let number, let value = Int(number), value > 0, String(value) == number else { return nil }
+        self.version = version
+        self.number = value
+    }
+
+    /// From an app's Info.plist.
+    public init?(info: [String: Any]?) {
+        self.init(version: info?["CFBundleShortVersionString"] as? String, number: info?["CFBundleVersion"] as? String)
+    }
+
+    public var description: String { "\(version) (\(number))" }
+
+    /// Only a build that is newer in both numbers replaces another, so an old build cannot pass for a new one.
+    public func replaces(_ old: Build) -> Bool { version > old.version && number > old.number }
+}

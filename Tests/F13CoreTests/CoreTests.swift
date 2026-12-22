@@ -849,11 +849,31 @@ final class ReleaseTests: XCTestCase {
         let app = FileManager.default.temporaryDirectory.appending(path: "F13Tests-\(UUID().uuidString).app")
         defer { try? FileManager.default.removeItem(at: app) }
         try FileManager.default.createDirectory(at: app.appending(path: "Contents"), withIntermediateDirectories: true)
-        XCTAssertNil(Release.version(of: app))
-        for version in ["0.2.0", "0.1.0"] {
-            let info = try PropertyListSerialization.data(fromPropertyList: ["CFBundleShortVersionString": version, "CFBundleIdentifier": "id" + version], format: .xml, options: 0)
+        XCTAssertNil(Release.build(of: app))
+        for (version, number) in [("0.2.0", "4"), ("0.1.0", "3")] {
+            let info = try PropertyListSerialization.data(fromPropertyList: ["CFBundleShortVersionString": version, "CFBundleVersion": number, "CFBundleIdentifier": "id" + version], format: .xml, options: 0)
             try info.write(to: app.appending(path: "Contents/Info.plist"))
-            XCTAssertEqual(Release.version(of: app), Version(version))
+            XCTAssertEqual(Release.build(of: app)?.description, "\(version) (\(number))")
+        }
+        // A build number is what the release process writes; an app without one is not an F13 release.
+        let info = try PropertyListSerialization.data(fromPropertyList: ["CFBundleShortVersionString": "0.2.0"], format: .xml, options: 0)
+        try info.write(to: app.appending(path: "Contents/Info.plist"))
+        XCTAssertNil(Release.build(of: app))
+    }
+
+    func testBuildsAreWrittenLikeApplesAndOnlyANewerBuildReplacesAnother() {
+        XCTAssertEqual(Build(version: "1.0.2", number: "12")?.description, "1.0.2 (12)")
+        for (version, number) in [("1.0", "9"), ("v1.0.0", "9"), ("1.0.0 ", "9"), ("1.0.0", "0"), ("1.0.0", "-1"), ("1.0.0", "09"),
+                                  ("1.0.0", "9.1"), ("1.0.0", " 9"), ("1.0.0", "+9"), ("1.0.0", ""), ("1.0.0", "٩")] {
+            XCTAssertNil(Build(version: version, number: number), "\(version) (\(number))")
+        }
+        XCTAssertNil(Build(version: "1.0.0", number: nil))
+        let installed = Build(version: "1.0.0", number: "9")!
+        XCTAssertTrue(Build(version: "1.0.1", number: "10")!.replaces(installed))
+        XCTAssertTrue(Build(version: "2.0.0", number: "30")!.replaces(installed))
+        // An old build under a new version, a new build under an old version, the same build, an older one.
+        for (version, number) in [("1.0.1", "9"), ("1.0.1", "8"), ("1.0.0", "10"), ("0.1.5", "10"), ("1.0.0", "9"), ("0.1.5", "8")] {
+            XCTAssertFalse(Build(version: version, number: number)!.replaces(installed), "\(version) (\(number))")
         }
     }
 }
@@ -977,11 +997,11 @@ final class UpdateTests: XCTestCase {
         try FileManager.default.removeItem(at: folder)
     }
 
-    private func makeApp(_ app: URL, version: String) throws {
+    private func makeApp(_ app: URL, version: String, build: String = "1") throws {
         let contents = app.appending(path: "Contents")
         try FileManager.default.createDirectory(at: contents.appending(path: "MacOS"), withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: URL(filePath: "/usr/bin/true"), to: contents.appending(path: "MacOS/Example"))
-        let info = ["CFBundleIdentifier": "com.example.f13", "CFBundleShortVersionString": version, "CFBundleExecutable": "Example", "CFBundlePackageType": "APPL"]
+        let info = ["CFBundleIdentifier": "com.example.f13", "CFBundleShortVersionString": version, "CFBundleVersion": build, "CFBundleExecutable": "Example", "CFBundlePackageType": "APPL"]
         try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0).write(to: contents.appending(path: "Info.plist"))
         try run("/usr/bin/codesign", "--force", "--sign", "-", app.path)
     }
@@ -1021,7 +1041,7 @@ final class UpdateTests: XCTestCase {
         for version in ["0.1.0", "0.0.9"] {
             FakeGitHub.answers = [page + "latest": .moved(page + "tag/v\(version)")]
             let notes = await notes()
-            XCTAssertEqual(notes, ["Checking…", "Up to date · 0.1.0"])
+            XCTAssertEqual(notes, ["Checking…", "Up to date · 0.1.0 (1)"])
             XCTAssertEqual(FakeGitHub.asked, ["HEAD \(page)latest"], "the redirect is read, not followed")
         }
     }
@@ -1031,7 +1051,7 @@ final class UpdateTests: XCTestCase {
         try FileManager.default.removeItem(at: installed)
         try makeApp(installed, version: "0.2.0")
         let replaced = await notes()
-        XCTAssertEqual(replaced, ["Checking…", "Up to date · 0.2.0"])
+        XCTAssertEqual(replaced, ["Checking…", "Up to date · 0.2.0 (1)"])
         try FileManager.default.removeItem(at: installed)
         let gone = await notes()
         XCTAssertEqual(gone, ["Checking…", "Could not update"])
@@ -1090,7 +1110,7 @@ final class UpdateTests: XCTestCase {
             return try await updater.download(release, to: folder.appending(path: "load-" + UUID().uuidString))
         }
         let app = try await load([address: .file(zip, length: size)])
-        XCTAssertEqual(Release.version(of: app), Version("0.2.0"))
+        XCTAssertEqual(Release.build(of: app)?.version, Version("0.2.0"))
         let bad: [(String, [String: FakeGitHub.Answer])] = [
             ("shorter than promised", [address: .file(zip, length: size + 1)]),
             ("longer than promised", [address: .file(zip + [0], length: size)]),
@@ -1129,9 +1149,9 @@ final class UpdateTests: XCTestCase {
         for (name, answers, followed) in cases {
             FakeGitHub.answers = answers.merging([page + "latest": .moved(page + "tag/v0.2.0")]) { a, _ in a }
             let notes = await notes()
-            XCTAssertEqual(notes, ["Checking…", "Updating to 0.2.0…", "Could not update"], name)
+            XCTAssertEqual(notes, ["Checking…", "Updating…", "Could not update"], name)
             XCTAssertEqual(FakeGitHub.asked, ["HEAD \(page)latest", "GET \(address)"] + followed.map { "GET \($0)" }, name)
-            XCTAssertEqual(Release.version(of: installed), Version("0.1.0"), name)
+            XCTAssertEqual(Release.build(of: installed)?.version, Version("0.1.0"), name)
         }
         try run("/usr/bin/codesign", "--verify", "--strict", installed.path)
     }
@@ -1143,7 +1163,7 @@ final class UpdateTests: XCTestCase {
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: applications)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: applications) }
         XCTAssertThrowsError(try updater().install(app))
-        XCTAssertEqual(Release.version(of: installed), Version("0.1.0"))
+        XCTAssertEqual(Release.build(of: installed)?.version, Version("0.1.0"))
         try run("/usr/bin/codesign", "--verify", "--strict", installed.path)
     }
 }

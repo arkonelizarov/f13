@@ -11,6 +11,10 @@ You need Xcode and XcodeGen (`brew install xcodegen`).
 
 A release needs `Config/Local.xcconfig`; see `Config/Signing.xcconfig` for what goes into it.
 
+Each release raises the build number (`CURRENT_PROJECT_VERSION` in `project.yml`) by exactly one and never resets it.
+The version is shown as Apple shows it, such as "1.0.0 (9)": in the app, in the release title ("F13 1.0.0 (9)") and in
+the release notes. The tag and the file names have no build number: `v1.0.0`, `F13.dmg`, `F13.zip`.
+
 ## Architecture
 
 F13 is one process with the rights of the person who opened it. It has no helper, no entitlements and no macOS
@@ -56,7 +60,7 @@ Time Machine copies it like any other. Damaged keys stay there until someone del
 | From outside | Checked in |
 | --- | --- |
 | GitHub's answer | `Release.swift`: address, version, size. `Updater`: only https |
-| The downloaded archive | `Unpack.swift`: size, time, only readable folders, the app is no link. `Release.isAlone`: nothing beside the app. `Updater.verify`: signature, team, identifier, notarization, version |
+| The downloaded archive | `Unpack.swift`: size, time, only readable folders, the app is no link. `Release.isAlone`: nothing beside the app. `Updater.verify`: signature, team, identifier, notarization, version, and a build number above the installed one |
 | Saved settings | `Remapper.init`, `Assignments.dropUnknownKeys`; damage is mentioned once in the window |
 | Mappings of other tools | `SystemKeyboard.parse`, then kept as they are |
 
@@ -86,8 +90,8 @@ background process that sees key presses; macOS itself does the swap.
 
 A minute after it starts, then every hour, and whenever auto-update is turned on, F13 asks GitHub for the latest release of
 `F13_UPDATE_REPOSITORY`. It downloads `F13.zip`, never more than the size GitHub promised, unpacks at most 50 MB, and
-installs it only if the app is signed by the same team's Developer ID, notarized by Apple and newer. The check is repeated
-right before the app is replaced, once the window is closed or was left alone for five minutes. Without that setting F13
+installs it only if the app is signed by the same team's Developer ID, notarized by Apple, and newer in both version and
+build number. The check is repeated right before the app is replaced, once the window is closed or was left alone for five minutes. Without that setting F13
 never goes online.
 
 ## The old identifier

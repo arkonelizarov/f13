@@ -66,17 +66,18 @@ final class Updater {
         do {
             let release = try await latestRelease()
             // From the disk, because that is what an update replaces.
-            guard let current = Release.version(of: installed) else { throw UpdateError("This copy of F13 is gone.") }
-            if current < release.version {
+            guard let current = Release.build(of: installed) else { throw UpdateError("This copy of F13 is gone.") }
+            if current.version < release.version {
                 // Also when macOS runs a fresh download from a read-only place.
                 guard FileManager.default.isWritableFile(atPath: installed.deletingLastPathComponent().path) else {
                     onNote("Move F13 to Applications to update")
                     return
                 }
-                onNote("Updating to \(release.version)…")
+                onNote("Updating…")
                 let app = try await download(release, to: folder)
-                try await verify(app, version: release.version)
-                try await whenUnused(check: { try await verify(app, version: release.version) }, install: {
+                let build = try await verify(app, version: release.version, over: current)
+                onNote("Updating to \(build)…")
+                try await whenUnused(check: { _ = try await verify(app, version: release.version, over: current) }, install: {
                     try install(app)
                     // Quitting skips the usual cleanup.
                     Unpack.remove(folder)
@@ -158,9 +159,10 @@ final class Updater {
         return app
     }
 
-    /// Same identifier, same team, Developer ID, notarized, every nested part intact, and the version
-    /// the release promised.
-    nonisolated func verify(_ app: URL, version: Version) async throws {
+    /// Same identifier, same team, Developer ID, notarized, every nested part intact, the version the release
+    /// promised, and a build number above the installed one.
+    @discardableResult
+    nonisolated func verify(_ app: URL, version: Version, over current: Build) async throws -> Build {
         var code: SecStaticCode?
         var requirement: SecRequirement?
         let text = "anchor apple generic and identifier \"\(bundleID)\" and certificate leaf[subject.OU] = \"\(team)\""
@@ -173,7 +175,10 @@ final class Updater {
         guard SecStaticCodeCheckValidity(code, flags, requirement) == errSecSuccess else {
             throw UpdateError("The download is not signed by F13's developer.")
         }
-        guard Release.version(of: app) == version else { throw UpdateError("The download is not the expected version.") }
+        guard let build = Release.build(of: app), build.version == version, build.replaces(current) else {
+            throw UpdateError("The download is not the expected version.")
+        }
+        return build
     }
 
     /// Swaps the app in place and has the new copy opened quietly, once this one is gone.

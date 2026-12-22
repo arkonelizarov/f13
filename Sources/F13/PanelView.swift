@@ -51,7 +51,8 @@ struct PanelView: View {
         return model.waiting == nil ? "Click one, then press the key that becomes it." : "Like Caps Lock or right ⌘. Esc to cancel."
     }
 
-    private var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
+    /// Such as "1.0.0 (9)", the way Apple writes it.
+    private var version: String { Build(info: Bundle.main.infoDictionary)?.description ?? "" }
 
     private var footer: some View {
         // The icons are 18 points wide and 16 apart; each takes clicks in 28 by 28.
