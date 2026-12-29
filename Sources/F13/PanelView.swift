@@ -1,7 +1,7 @@
 import F13Core
 import SwiftUI
 
-enum FooterButton { case launch, update, quit }
+enum FooterButton { case claude, launch, update, quit }
 
 struct PanelView: View {
     @ObservedObject var model: AppModel
@@ -59,6 +59,10 @@ struct PanelView: View {
         HStack(spacing: 6) {
             Spacer()
                 .overlay(alignment: .trailing) { tip }
+            button(.claude, model.claudeAccess ? .claudeOn : .claudeOff, isOn: model.claudeAccess) { model.setClaudeAccess(!model.claudeAccess) }
+                .accessibilityLabel("Claude access")
+                .accessibilityValue(model.claudeAccess ? "On" : "Off")
+                .accessibilityHint("Lets Claude check for an update of F13 and install it. Version numbers go to its AI service.")
             button(.launch, model.autoLaunch ? .launchOn : .launchOff, isOn: model.autoLaunch) { model.setAutoLaunch(!model.autoLaunch) }
                 .accessibilityLabel("Auto-launch")
                 .accessibilityValue(model.autoLaunch ? "On" : "Off")
@@ -107,6 +111,7 @@ struct PanelView: View {
 
     private var tipText: String? {
         switch hovered {
+        case .claude: "Claude access \(model.claudeAccess ? "on" : "off")"
         case .launch: "Auto-launch \(model.autoLaunch ? "on" : "off")"
         case .update where model.autoUpdate && model.updateNote != nil: model.updateNote
         case .update: "Auto-update \(model.autoUpdate ? "on" : "off"), \(version)"

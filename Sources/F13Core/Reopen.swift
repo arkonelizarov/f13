@@ -2,8 +2,14 @@ import Foundation
 
 /// Opens the new copy of F13 after an update has replaced the old one.
 public enum Reopen {
-    /// Only this person's copy: someone else logged in to the same Mac may have F13 open too.
-    public static let isRunning = "/usr/bin/pgrep -U \"$(/usr/bin/id -u)\" -x F13"
+    /// Only this person's copy: someone else logged in to the same Mac may have F13 open too. A program that Claude
+    /// started with `--mcp` has the same name and is not the app.
+    public static let isRunning = isRunning(named: "F13")
+
+    static func isRunning(named name: String) -> String {
+        "/usr/bin/pgrep -U \"$(/usr/bin/id -u)\" -x \(name) | { while read -r p; do "
+            + "/bin/ps -o args= -p \"$p\" | /usr/bin/grep -qv -e ' --mcp$' && exit 0; done; exit 1; }"
+    }
 
     /// Run by `/bin/sh` with the app, the process that is ending and an argument for the new copy.
     ///

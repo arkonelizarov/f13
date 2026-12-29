@@ -38,6 +38,15 @@ What F13 promises, in detail. The short version: [SECURITY-STANDARD-SUMMARY.md](
 - 3.8. A reassignment lasts until the Mac restarts. Without F13, the keyboard is then back to normal.
 - 3.9. The key you choose is not changed while you hold it down. If you hold it for more than five seconds, the choice is cancelled. Caps Lock is the exception: it changes after 0.3 seconds, because holding it does nothing.
 
+### Claude
+
+- 3.10. Claude can only check for an update and install one. It cannot see, set or take back keys, read the settings or change Auto-launch.
+- 3.11. Claude access is off until you turn it on in the window, and is read again before every request. Anything but a clear "on" counts as off.
+- 3.12. It is kept with the other settings. A program that turned it on would gain nothing it cannot do anyway: only a release signed by F13's developer and newer in both version and build number is ever installed.
+- 3.13. Claude starts F13 with `--mcp`, over standard input and output only: no port, no socket, no new rights. That program shows nothing, sets no keys, writes no settings and does not touch the login item.
+- 3.14. An update for Claude goes the same way as any other: the same checks, one at a time under a lock, and F13 is not opened afterwards.
+- 3.15. Claude's AI service gets only version numbers and the state of the update. The log notes only the time, the tool and whether it worked.
+
 ## 4. macOS permissions
 
 - 4.1. None needed. A request for Accessibility or Input Monitoring would be a bug.
@@ -48,11 +57,12 @@ What F13 promises, in detail. The short version: [SECURITY-STANDARD-SUMMARY.md](
 
 ## 6. Network connections beyond the common ones
 
-- 6.1. None.
+- 6.1. None. Claude can make F13 ask GitHub for an update even with Auto-update off, while Claude access is on.
 
 ## 7. What this does not protect from
 
 - 7.1. Another program can reassign keys too.
+- 7.2. Claude may misread a request or follow text it found elsewhere. With access on, it can install a signed update of F13 without asking you.
 
 ## 8. Checklist
 
@@ -61,3 +71,5 @@ What F13 promises, in detail. The short version: [SECURITY-STANDARD-SUMMARY.md](
 - [ ] 8.3. Other tools' reassignments are intact.
 - [ ] 8.4. Everything can be undone with the mouse.
 - [ ] 8.5. Damaged settings do not change the keyboard.
+- [ ] 8.6. `--mcp` sets no keys, writes no settings, touches no login item and opens no window.
+- [ ] 8.7. With Claude access off, no tool works.

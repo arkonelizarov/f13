@@ -26,7 +26,9 @@ xcodegen generate --quiet
 
 case ${1:-} in
 --test)
-	exec xcodebuild test -quiet -project F13.xcodeproj -scheme Tests -destination "platform=macOS,arch=arm64" -derivedDataPath build/xcode.noindex
+	xcodebuild test -quiet -project F13.xcodeproj -scheme Tests -destination "platform=macOS,arch=arm64" -derivedDataPath build/xcode.noindex
+	# The processes that Claude starts, for real but outside the app.
+	exec scripts/test-mcp-process.sh
 	;;
 --screenshot)
 	# Draws the real window with made-up keyboards. Opens nothing and changes no keys.

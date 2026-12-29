@@ -22,6 +22,7 @@ What you type, and a keyboard that works.
 - Only keys from a fixed list can be reassigned, and each can be undone with the mouse.
 - Reassignments made by other tools are kept, except for a key you assign in F13 or take back there.
 - After a restart without F13, the keyboard is back to normal.
+- Claude can only check for an update of F13 and install it, and only after you turn Claude access on in the window. It cannot see or change your keys, and its AI service gets only version numbers.
 
 ## What is stored
 
@@ -33,8 +34,8 @@ None.
 
 ## Network connections
 
-None beyond the update check.
+None beyond the update check, which Claude can also ask for while Claude access is on.
 
 ## What this does not protect from
 
-Another program can reassign keys too.
+Another program can reassign keys too. Claude may misread a request; with access on, it can install a signed update without asking you.

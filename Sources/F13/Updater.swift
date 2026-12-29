@@ -12,7 +12,9 @@ final class Updater {
     private let team: String
     private let bundleID: String
     /// The app that an update replaces: this one, except in tests.
-    private let installed: URL
+    let installed: URL
+    /// One update at a time, by the app or by a program that Claude started.
+    private let lock: URL
     private let session: URLSession
     private var isRunning = false
     private var clearing: Task<Void, Never>?
@@ -22,13 +24,17 @@ final class Updater {
     var onNote: (String?) -> Void = { _ in }
 
     init(repository: String, team: String, bundleID: String = Bundle.main.bundleIdentifier ?? "",
-         installed: URL = Bundle.main.bundleURL, network: URLSessionConfiguration = Updater.network) {
+         installed: URL = Bundle.main.bundleURL, lock: URL? = nil, network: URLSessionConfiguration = Updater.network) {
         self.repository = repository
         self.team = team
         self.bundleID = bundleID
         self.installed = installed
+        self.lock = lock ?? FileLock.updates(bundleID: bundleID)
         session = URLSession(configuration: network)
     }
+
+    /// Whether this copy knows where to look for updates and whose signature to expect.
+    var isSet: Bool { !repository.isEmpty && !team.isEmpty }
 
     /// Keeps no cache or cookies on the Mac, and gives up on a download that takes longer than ten minutes.
     nonisolated static var network: URLSessionConfiguration {
@@ -54,9 +60,11 @@ final class Updater {
         self.canRestart = canRestart
     }
 
-    /// Looks for a newer release right now and installs it.
-    func check() async {
-        guard !repository.isEmpty, !team.isEmpty, isEnabled(), !isRunning else { return }
+    /// Looks for a newer release right now and installs it. `asked` is a request from Claude: it is followed even with
+    /// Auto-update off, while `asked` says Claude access is still on.
+    func check(asked: (@MainActor () -> Bool)? = nil) async {
+        let isEnabled = asked ?? isEnabled
+        guard isSet, isEnabled(), !isRunning else { return }
         isRunning = true
         defer { isRunning = false }
         clearing?.cancel()
@@ -77,8 +85,8 @@ final class Updater {
                 let app = try await download(release, to: folder)
                 let build = try await verify(app, version: release.version, over: current)
                 onNote("Updating to \(build)…")
-                try await whenUnused(check: { _ = try await verify(app, version: release.version, over: current) }, install: {
-                    try install(app)
+                try await whenUnused(isEnabled: isEnabled, check: { _ = try await verify(app, version: release.version, over: current) }, install: {
+                    try install(app, over: current)
                     // Quitting skips the usual cleanup.
                     Unpack.remove(folder)
                     NSApp.terminate(nil)
@@ -100,7 +108,8 @@ final class Updater {
     }
 
     /// Installs once F13 is not in use, or not at all if auto-update is turned off meanwhile.
-    func whenUnused(check: () async throws -> Void, install: () throws -> Void) async throws {
+    func whenUnused(isEnabled: (@MainActor () -> Bool)? = nil, check: () async throws -> Void, install: () throws -> Void) async throws {
+        let isEnabled = isEnabled ?? self.isEnabled
         while isEnabled() {
             if canRestart() {
                 // Once more, because the wait may have been long: what is installed must be what was checked.
@@ -112,7 +121,7 @@ final class Updater {
         }
     }
 
-    private func latestRelease() async throws -> Release {
+    func latestRelease() async throws -> Release {
         guard let url = Release.latest(of: repository) else { throw UpdateError("The repository has no address.") }
         var request = URLRequest(url: url)
         request.httpMethod = "HEAD"
@@ -163,27 +172,43 @@ final class Updater {
     /// promised, and a build number above the installed one.
     @discardableResult
     nonisolated func verify(_ app: URL, version: Version, over current: Build) async throws -> Build {
-        var code: SecStaticCode?
-        var requirement: SecRequirement?
-        let text = "anchor apple generic and identifier \"\(bundleID)\" and certificate leaf[subject.OU] = \"\(team)\""
-            + " and certificate 1[field.1.2.840.113635.100.6.2.6] exists and notarized"
-        guard SecStaticCodeCreateWithPath(app as CFURL, [], &code) == errSecSuccess, let code,
-              SecRequirementCreateWithString(text as CFString, [], &requirement) == errSecSuccess, let requirement else {
-            throw UpdateError("Could not check the download.")
-        }
-        let flags = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSCheckNestedCode | kSecCSStrictValidate)
-        guard SecStaticCodeCheckValidity(code, flags, requirement) == errSecSuccess else {
-            throw UpdateError("The download is not signed by F13's developer.")
-        }
+        guard isSigned(app) else { throw UpdateError("The download is not signed by F13's developer.") }
         guard let build = Release.build(of: app), build.version == version, build.replaces(current) else {
             throw UpdateError("The download is not the expected version.")
         }
         return build
     }
 
-    /// Swaps the app in place and has the new copy opened quietly, once this one is gone.
-    func install(_ app: URL) throws {
-        _ = try FileManager.default.replaceItemAt(installed, withItemAt: app)
+    /// Swaps the app in one step, under the lock. `check` runs under the lock right before, and stops it by throwing:
+    /// much may have changed while the download was checked and the lock was waited for.
+    func replace(with app: URL, check: () throws -> Void = {}) throws {
+        try? FileManager.default.createDirectory(at: lock.deletingLastPathComponent(), withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        guard let held = FileLock(lock, waiting: .seconds(30)) else { throw UpdateError("Another update is being installed.") }
+        try withExtendedLifetime(held) {
+            try check()
+            _ = try FileManager.default.replaceItemAt(installed, withItemAt: app)
+        }
+    }
+
+    /// Same identifier, same team, Developer ID, notarized and every nested part intact.
+    nonisolated func isSigned(_ app: URL) -> Bool {
+        var code: SecStaticCode?
+        var requirement: SecRequirement?
+        let text = "anchor apple generic and identifier \"\(bundleID)\" and certificate leaf[subject.OU] = \"\(team)\""
+            + " and certificate 1[field.1.2.840.113635.100.6.2.6] exists and notarized"
+        guard SecStaticCodeCreateWithPath(app as CFURL, [], &code) == errSecSuccess, let code,
+              SecRequirementCreateWithString(text as CFString, [], &requirement) == errSecSuccess, let requirement else { return false }
+        let flags = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSCheckNestedCode | kSecCSStrictValidate)
+        return SecStaticCodeCheckValidity(code, flags, requirement) == errSecSuccess
+    }
+
+    /// Swaps the app in place and has the new copy opened quietly, once this one is gone. Not if another program, such as
+    /// one that Claude started, changed the installed copy meanwhile.
+    func install(_ app: URL, over current: Build? = nil) throws {
+        try replace(with: app) {
+            if let current, Release.build(of: installed) != current { throw UpdateError("F13 was changed meanwhile.") }
+        }
         let reopen = Process()
         reopen.executableURL = URL(filePath: "/bin/sh")
         reopen.arguments = ["-c", Reopen.script(), installed.path, String(ProcessInfo.processInfo.processIdentifier), Self.quietly]

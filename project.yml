@@ -7,8 +7,8 @@ settings:
   base:
     ARCHS: arm64
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "1.0.1"
-    CURRENT_PROJECT_VERSION: "8"
+    MARKETING_VERSION: "1.1.0"
+    CURRENT_PROJECT_VERSION: "9"
     CODE_SIGN_STYLE: Automatic
     ENABLE_HARDENED_RUNTIME: YES
 targets:
@@ -48,6 +48,7 @@ targets:
       - Sources/F13/KeyboardWatcher.swift
       - Sources/F13/LoginItem.swift
       - Sources/F13/Updater.swift
+      - Sources/F13/ClaudeMode.swift
     dependencies: [{ target: F13Core }]
     settings: { base: { GENERATE_INFOPLIST_FILE: YES, CODE_SIGN_STYLE: Manual, CODE_SIGN_IDENTITY: "-", DEVELOPMENT_TEAM: "" } }
 schemes:

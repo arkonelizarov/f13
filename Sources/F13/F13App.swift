@@ -15,6 +15,14 @@ final class F13App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var lastClosed = ContinuousClock.now - .seconds(1)
 
     static func main() {
+        // Before anything else: Claude's program sets no keys, shows nothing and leaves the open app alone.
+        switch MCPMode.asked(CommandLine.arguments) {
+        case .yes: MCPMode.run { ClaudeMode.app() }
+        case .wrongly:
+            FileHandle.standardError.write(Data("F13: --mcp takes no other arguments.\n".utf8))
+            exit(64)
+        case .no: break
+        }
         // With the old identifier macOS takes F13 for another app.
         OneCopy.keep([Move.oldID, Bundle.main.bundleIdentifier ?? ""])
         Move.settings(to: .standard)

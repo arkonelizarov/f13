@@ -20,6 +20,11 @@ final class AppModel: ObservableObject {
     }
     /// What the updater is doing right now, if anything.
     @Published var updateNote: String?
+    /// Lets Claude check for an update and install it. Off until the person turns it on here.
+    @Published private(set) var claudeAccess = false
+    /// The window says that Claude has to be connected, until the help is opened or access is turned off.
+    @Published private(set) var showsConnectHint = false
+    private var askedForUpdate: NSObjectProtocol?
 
     static let refused = "macOS refused the change. Please try again."
     static let blocked = "Another app changed letter or digit keys. Undo that first."
@@ -59,6 +64,32 @@ final class AppModel: ObservableObject {
         remapper = Remapper(defaults: defaults, system: system)
         autoUpdate = defaults.object(forKey: "autoUpdate") as? Bool ?? true
         updater = Updater(repository: info("F13UpdateRepository"), team: info("F13Team"))
+        readClaudeAccess()
+    }
+
+    private var hint: ConnectHint { ConnectHint(defaults) }
+
+    /// Anything but a clear yes is off.
+    private var isClaudeAllowed: Bool { ClaudeAccess.isOn(defaults.object(forKey: ClaudeAccess.key)) }
+
+    private func readClaudeAccess() {
+        claudeAccess = isClaudeAllowed
+        showsConnectHint = hint.isShown(accessOn: claudeAccess)
+    }
+
+    func setClaudeAccess(_ isOn: Bool) {
+        lastUsed = .now
+        defaults.set(isOn, forKey: ClaudeAccess.key)
+        hint.accessChanged()
+        readClaudeAccess()
+    }
+
+    /// "Show How": the steps to connect Claude, on superdone.co.
+    func openClaudeHelp() {
+        lastUsed = .now
+        hint.helpShown()
+        readClaudeAccess()
+        NSWorkspace.shared.open(ConnectHint.help)
     }
 
     /// Not whether the folder can be written to: without an administrator's rights, Applications cannot either.
@@ -89,6 +120,13 @@ final class AppModel: ObservableObject {
             }
         }
         updater.onNote = { [weak self] in self?.updateNote = $0 }
+        // Claude asked the program it started for an update. Followed even with Auto-update off, while access is on.
+        askedForUpdate = DistributedNotificationCenter.default().addObserver(forName: F13Tools.updateNow, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.isClaudeAllowed else { return }
+                await self.updater.check(asked: { [weak self] in self?.isClaudeAllowed ?? false })
+            }
+        }
         updater.start(isEnabled: { [weak self] in self?.autoUpdate ?? false }, canRestart: { [weak self] in self?.isUnused ?? false })
     }
 
@@ -97,6 +135,7 @@ final class AppModel: ObservableObject {
         isOpen = true
         lastUsed = .now
         autoLaunch = loginItem.status() == .enabled
+        readClaudeAccess()
         refresh()
         if message == Self.askLogin { defaults.removeObject(forKey: "askAutoLaunch") }
         // Anything else is more important.

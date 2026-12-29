@@ -5,7 +5,7 @@ You need Xcode and XcodeGen (`brew install xcodegen`).
 | Command | What it does |
 | --- | --- |
 | `scripts/build.sh` | Builds F13 for this Mac. `--install` also copies it to Applications. |
-| `scripts/build.sh --test` | Runs the tests. They use made-up keyboards and never touch real keys. |
+| `scripts/build.sh --test` | Runs the tests. They use made-up keyboards and never touch real keys. Then `scripts/test-mcp-process.sh` starts a stand-in for the `--mcp` program, built from `F13Core`, and checks it after SIGKILL, signals, a closed input and three at once. |
 | `scripts/build.sh --screenshot` | Draws the window and the logo into `build/pictures` and updates those in `docs`, without opening anything. |
 | `scripts/build.sh --release` | Makes `build/F13.dmg`, which people download, and `build/F13.zip`, which updates use. Both hold the same signed and notarized app. Keeps its debug symbols in `symbols`, outside git. |
 
@@ -32,6 +32,10 @@ flowchart LR
   Remapper --> Keyboards["SystemKeyboard<br>macOS key mapping"]
   Remapper --> Settings[("Settings")]
   Updater --> GitHub(("GitHub"))
+  Claude(("Claude")) -- "stdin, stdout" --> Mode["F13 --mcp<br>ClaudeMode"]
+  Mode --> Tools["MCP, ClaudeUpdate<br>(F13Core)"]
+  Mode --> Updater
+  Mode -. "updateNow, no content" .-> Model
 ```
 
 - **Parts.** The window only shows `AppModel` and calls it. `Assignments` decides what a keyboard should have, and `Remapper`
@@ -41,6 +45,14 @@ flowchart LR
   keyboards, for waking up and for the window. Quitting does not take the keys back. Opened from the disk image, F13 works
   but asks to be moved, and does not turn Auto-launch on.
 - **Without the icon.** If the menu bar does not show it, opening F13 again opens the window in the top right corner (`WindowPlace.swift`).
+- **Claude.** Claude starts the same program with the single argument `--mcp`, which `main()` looks for first, before
+  anything else. That program has no window, icon or `AppModel`: it sets no keys, writes no settings and leaves the login
+  item alone. It answers in the Model Context Protocol (`MCP.swift`, the same file in every Superdone app) and has two
+  tools, `check_for_update` and `update`, listed in `docs/mcp-tools.json`. Both work only while Claude access is on in
+  the window, which is read again before every call. It hands its work to a second copy of itself in a session of its own,
+  so that a request that has begun is finished even if Claude ends the first one. With F13 open, it only asks the open
+  app to check now, and the app installs by its own rules. With F13 closed, it installs the update itself, the same way,
+  and does not open F13. The app and that program replace F13 one after the other, under `update.lock`.
 - **Other processes.** Only for an update: `ditto` unpacks it and is stopped if that takes over a minute. A short `sh` script
   opens the new copy once the old one is gone, then ends.
 
@@ -49,11 +61,13 @@ flowchart LR
 | Chosen keys, other tools' entries that were put aside, switches | `~/Library/Preferences/co.superdone.f13.plist` | F13 |
 | Saved keys that could not be read, kept as they were | `damagedAssignments1` and so on in the same file | Nobody; for a person to look at |
 | An update on its way | `F13-update-…` in the temporary folder, removed afterwards | F13 |
+| Claude access, and whether "Show How" was pressed | `claudeAccess`, `claudeConnectShown` in the settings file | F13, its `--mcp` program |
+| One update at a time | `~/Library/Application Support/co.superdone.f13/update.lock`, an empty file, 0600 | F13, its `--mcp` program |
 
 The settings are a property list that macOS writes; `assignments` in it is JSON. Only your account can read the file (0600), and
 Time Machine copies it like any other. Damaged keys stay there until someone deletes the file.
 
-**Network.** Only GitHub, and only with auto-update on: `github.com/…/releases/latest`, whose redirect names the version, then the
+**Network.** Only GitHub, and only with auto-update on, or when Claude is asked: `github.com/…/releases/latest`, whose redirect names the version, then the
 `F13.zip` of that version. `api.github.com` is not used: it allows 60 questions an hour from one internet address.
 
 **What F13 does not trust, and where it is checked**

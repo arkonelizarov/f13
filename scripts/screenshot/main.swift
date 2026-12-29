@@ -1,5 +1,5 @@
 // Usage: screenshot FOLDER. Draws the real window and the logo into PNG files, with made-up keyboards.
-// No window appears on screen and no real key is touched.
+// No window is made, so none appears, not even off screen, and no real key is touched.
 import AppKit
 import F13Core
 import SwiftUI
@@ -42,11 +42,12 @@ MainActor.assumeIsolated {
         let model = AppModel(defaults: defaults, system: KeyboardSystem { [keyboard] })
         model.refresh()
         act(model, keyboard)
-        let view = NSHostingView(rootView: PanelView(model: model, hovered: hovered))
+        let view = NSHostingView(rootView: PanelView(model: model, hovered: hovered).environment(\.controlActiveState, .key))
         view.frame = NSRect(origin: .zero, size: view.fittingSize)
-        let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
-        window.contentView = view
-        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        // Into memory only.
+        view.appearance = NSApp.appearance
+        view.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         let size = view.fittingSize
         print(name, Int(size.width), "x", Int(size.height))
         let shot = picture(size) {}
@@ -58,7 +59,7 @@ MainActor.assumeIsolated {
             let context = NSGraphicsContext.current!.cgContext
             context.saveGState()
             context.setShadow(offset: CGSize(width: 0, height: -16), blur: 40, color: NSColor.black.withAlphaComponent(0.35).cgColor)
-            NSColor.white.set()
+            NSColor.windowBackgroundColor.set()
             shape.fill()
             context.restoreGState()
             context.saveGState()
@@ -81,6 +82,12 @@ MainActor.assumeIsolated {
             model.autoUpdate = false
         }
     }
+    // Claude access just turned on, and the tip of its button.
+    for dark in [false, true] {
+        panel(dark ? "claude-dark.png" : "claude.png", dark: dark) { model, _ in model.setClaudeAccess(true) }
+        panel(dark ? "claude-tip-dark.png" : "claude-tip.png", dark: dark, hovered: .claude) { model, _ in model.setClaudeAccess(true) }
+    }
+    panel("claude-off.png", hovered: .claude)
     panel("wrong-key.png") { model, _ in
         model.choose(.f19)
         model.pressed(0)

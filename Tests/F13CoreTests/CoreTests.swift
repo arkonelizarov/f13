@@ -1023,7 +1023,7 @@ final class UpdateTests: XCTestCase {
     }
     private func updater() -> Updater {
         let updater = Updater(repository: "example/example", team: "ABCDE12345", bundleID: "com.example.f13",
-                              installed: installed, network: FakeGitHub.network)
+                              installed: installed, lock: folder.appending(path: "update.lock"), network: FakeGitHub.network)
         updater.allow(isEnabled: { true }, canRestart: { true })
         return updater
     }
@@ -1165,6 +1165,92 @@ final class UpdateTests: XCTestCase {
         XCTAssertThrowsError(try updater().install(app))
         XCTAssertEqual(Release.build(of: installed)?.version, Version("0.1.0"))
         try run("/usr/bin/codesign", "--verify", "--strict", installed.path)
+    }
+
+    /// Asked by Claude, the open app checks even with Auto-update off, and only while Claude access is on.
+    func testClaudesRequestIsFollowedWithAutoUpdateOff() async {
+        FakeGitHub.answers = [page + "latest": .moved(page + "tag/v0.1.0")]
+        let updater = updater()
+        updater.allow(isEnabled: { false }, canRestart: { true })
+        var notes: [String] = []
+        updater.onNote = { if let note = $0 { notes.append(note) } }
+        await updater.check()
+        XCTAssertEqual(notes, [], "Auto-update is off")
+        await updater.check(asked: { false })
+        XCTAssertEqual(notes, [], "Claude access is off")
+        await updater.check(asked: { true })
+        XCTAssertEqual(notes, ["Checking…", "Up to date · 0.1.0 (1)"])
+    }
+
+    /// The main thing for F13: the program that Claude starts sets no keys, writes no settings and leaves the login item
+    /// alone. It is given nothing that could: no model, no keyboards, no login item. Here it talks the protocol through
+    /// every tool, and afterwards its settings and the test's own are as they were.
+    func testClaudesProgramSetsNoKeysWritesNoSettingsAndLeavesLoginAlone() async throws {
+        let domain = "co.example.f13-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        defaults.set(true, forKey: ClaudeAccess.key)
+        func keys() -> [String] {
+            CFPreferencesAppSynchronize(domain as CFString)
+            return (CFPreferencesCopyKeyList(domain as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? [String] ?? []).sorted()
+        }
+        XCTAssertEqual(keys(), [ClaudeAccess.key])
+        let ownBefore = UserDefaults.standard.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "") as NSDictionary?
+        let zip = try makeZip(version: "0.2.0"), address = page + "download/v0.2.0/F13.zip"
+        FakeGitHub.answers = [page + "latest": .moved(page + "tag/v0.2.0"), address: .file(zip, length: zip.count)]
+
+        let server = MCPServer(ClaudeMode.app(updater: updater(), bundleID: domain, appIDs: []))
+        server.log = { _ in }
+        func ask(_ id: Int, _ method: String, _ params: [String: Any]) async throws -> [String: Any] {
+            let data = try JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": id, "method": method, "params": params])
+            let given = await server.answer(.text(data))
+            let answer = try XCTUnwrap(given)
+            return try XCTUnwrap(JSONSerialization.jsonObject(with: answer) as? [String: Any])
+        }
+        func content(_ answer: [String: Any]) -> [String: Any] {
+            ((answer["result"] as? [String: Any])?["structuredContent"] as? [String: Any]) ?? [:]
+        }
+        _ = try await ask(1, "initialize", ["protocolVersion": "2025-11-25", "capabilities": [:], "clientInfo": ["name": "test", "version": "1"]])
+        let list = try await ask(2, "tools/list", [:])
+        XCTAssertEqual(((list["result"] as? [String: Any])?["tools"] as? [[String: Any]])?.compactMap { $0["name"] as? String }, ["check_for_update", "update"])
+        let check = content(try await ask(3, "tools/call", ["name": "check_for_update"]))
+        XCTAssertEqual(check["state"] as? String, "available")
+        XCTAssertEqual(check["installed"] as? String, "0.1.0 (1)")
+        XCTAssertEqual(check["latest"] as? String, "0.2.0")
+        // Not signed by F13's developer, so nothing is installed.
+        let update = content(try await ask(4, "tools/call", ["name": "update"]))
+        XCTAssertEqual(update["state"] as? String, "failed")
+        XCTAssertEqual(Release.build(of: installed)?.description, "0.1.0 (1)")
+        let wrong = content(try await ask(5, "tools/call", ["name": "update", "arguments": ["version": "9.9.9"]]))
+        XCTAssertNotNil(wrong["message"], "no arguments are taken")
+        // Turned off in the window: nothing works, not even the check.
+        defaults.set(false, forKey: ClaudeAccess.key)
+        let off = content(try await ask(6, "tools/call", ["name": "check_for_update"]))
+        XCTAssertEqual(off["message"] as? String, F13Tools.whereToAllow)
+
+        XCTAssertEqual(keys(), [ClaudeAccess.key], "no setting was written: no keys, no \"started\", no Auto-launch")
+        XCTAssertEqual(UserDefaults.standard.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "") as NSDictionary?, ownBefore)
+        try run("/usr/bin/codesign", "--verify", "--strict", installed.path)
+    }
+
+    /// What Claude's program may run is fixed in its source: it is decided before anything else, and its file names none of
+    /// the parts that set keys, write settings or change the login item.
+    func testClaudesProgramStartsFirstAndKnowsNothingThatChangesTheMac() throws {
+        let sources = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Sources/F13")
+        let main = try String(contentsOf: sources.appending(path: "F13App.swift"), encoding: .utf8)
+        let start = try XCTUnwrap(main.range(of: "static func main() {"))
+        let body = main[start.upperBound...]
+        let mode = try XCTUnwrap(body.range(of: "MCPMode.asked(CommandLine.arguments)"))
+        for later in ["OneCopy.keep", "Move.settings", "NSApplication.shared", "AppModel"] {
+            let found = try XCTUnwrap(body.range(of: later), later)
+            XCTAssertLessThan(mode.lowerBound, found.lowerBound, "\(later) comes after the check for --mcp")
+        }
+        XCTAssertNotNil(body.range(of: "case .yes: MCPMode.run { ClaudeMode.app() }"))
+        let claude = try String(contentsOf: sources.appending(path: "ClaudeMode.swift"), encoding: .utf8)
+        for word in ["AppModel", "Remapper", "KeyboardSystem", "KeyMapping", "LoginItem", "SMAppService", "UserDefaults", "Move.settings",
+                     "OneCopy", "NSApplication", "NSStatusBar", "NSWindow", "Reopen", "install(", "NSWorkspace", "Process("] {
+            XCTAssertNil(claude.range(of: word), "ClaudeMode uses \(word)")
+        }
     }
 }
 
@@ -1462,5 +1548,41 @@ final class ReopenTests: XCTestCase {
         let result = try tries(startsAt: 2)
         XCTAssertEqual(result.count, 2)
         XCTAssertEqual(result.status, 0)
+    }
+
+    /// A program that Claude started has the app's name. After an update it must not count as the new copy.
+    func testDoesNotTakeClaudesProgramForTheApp() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "F13Tests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // A short name of its own, so that a real F13 on this Mac does not count.
+        let name = "F13T\(Int.random(in: 1000...9999))", program = folder.appending(path: name)
+        try FileManager.default.copyItem(at: URL(filePath: "/bin/sh"), to: program)
+        func isRunning() throws -> Bool {
+            let shell = Process()
+            shell.executableURL = URL(filePath: "/bin/sh")
+            shell.arguments = ["-c", Reopen.isRunning(named: name)]
+            (shell.standardOutput, shell.standardError) = (FileHandle.nullDevice, FileHandle.nullDevice)
+            try shell.run()
+            shell.finish()
+            return shell.terminationStatus == 0
+        }
+        func start(_ arguments: [String]) throws -> Process {
+            let process = Process()
+            process.executableURL = program
+            process.arguments = arguments
+            try process.run()
+            return process
+        }
+        XCTAssertFalse(try isRunning())
+        // A shell under that name, waiting; what follows the command is only its name for itself.
+        let claude = try start(["-c", "sleep 30; :", "--mcp"])
+        defer { claude.terminate() }
+        usleep(200_000)
+        XCTAssertFalse(try isRunning(), "Claude's program is not the app")
+        let app = try start(["-c", "sleep 30; :", "--quietly"])
+        defer { app.terminate() }
+        usleep(200_000)
+        XCTAssertTrue(try isRunning())
     }
 }
