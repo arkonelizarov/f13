@@ -180,7 +180,7 @@ final class ClaudeAccessTests: XCTestCase {
         hint.accessChanged()
         XCTAssertTrue(hint.isShown(accessOn: true))
         XCTAssertEqual(ConnectHint.help.absoluteString, "https://superdone.co/f13#claude")
-        XCTAssertEqual(ConnectHint.title, "Now connect Claude to F13")
+        XCTAssertEqual(ConnectHint.title, "Now connect Claude.")
         XCTAssertEqual(ConnectHint.button, "Show How")
     }
 

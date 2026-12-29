@@ -123,6 +123,15 @@ private final class Panel: NSPanel {
 
     override var canBecomeKey: Bool { true }
 
+    /// When the content grows or shrinks, such as by the line about connecting Claude, the top edge stays under the icon.
+    override func setFrame(_ frameRect: NSRect, display flag: Bool) {
+        var frame = frameRect
+        if isVisible, frameRect.origin == self.frame.origin, frameRect.height != self.frame.height {
+            frame.origin.y = self.frame.maxY - frameRect.height
+        }
+        super.setFrame(frame, display: flag)
+    }
+
     func open(below icon: NSRect?) {
         let screens = ([NSScreen.main].compactMap { $0 } + NSScreen.screens).map { WindowPlace.Screen(frame: $0.frame, visible: $0.visibleFrame) }
         guard let size = contentViewController?.view.fittingSize,

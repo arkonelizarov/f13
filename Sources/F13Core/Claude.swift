@@ -30,9 +30,9 @@ public struct ConnectHint {
     public static let key = "claudeConnectShown"
     /// Installed copies keep this address, so it must stay as it is.
     public static let help = URL(string: "https://superdone.co/f13#claude")!
-    public static let title = "Now connect Claude to F13"
-    public static let detail = "Only version numbers go to its AI service."
+    public static let title = "Now connect Claude."
     public static let button = "Show How"
+    public static let buttonHint = "Opens the instructions on superdone.co"
 
     private let defaults: UserDefaults
     public init(_ defaults: UserDefaults) { self.defaults = defaults }

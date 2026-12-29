@@ -7,6 +7,9 @@ struct PanelView: View {
     @ObservedObject var model: AppModel
     /// The footer button under the pointer.
     @State var hovered: FooterButton?
+    /// The robot was just clicked: its tip stays away until the pointer leaves it and comes back, so as not to cover the line
+    /// about connecting Claude.
+    @State private var isRobotTipQuiet = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -14,6 +17,7 @@ struct PanelView: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
                 ForEach(FunctionKey.allCases) { KeyCap(model: model, key: $0) }
             }
+            if model.showsConnectHint { connect }
             footer
         }
         .padding(14)
@@ -54,15 +58,34 @@ struct PanelView: View {
     /// Such as "1.0.0 (9)", the way Apple writes it.
     private var version: String { Build(info: Bundle.main.infoDictionary)?.description ?? "" }
 
+    /// Right after Claude access is turned on: what to do next, just above the icons. The rest of the window stays as it is,
+    /// and the window grows by its height.
+    private var connect: some View {
+        HStack(spacing: 8) {
+            Text(ConnectHint.title).font(.callout)
+            Spacer(minLength: 0)
+            Button(ConnectHint.button) { model.openClaudeHelp() }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .accessibilityHint(ConnectHint.buttonHint)
+        }
+        .padding(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 6))
+        .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 9))
+        .accessibilityElement(children: .contain)
+    }
+
     private var footer: some View {
         // The icons are 18 points wide and 16 apart; each takes clicks in 28 by 28.
         HStack(spacing: 6) {
             Spacer()
                 .overlay(alignment: .trailing) { tip }
-            button(.claude, model.claudeAccess ? .claudeOn : .claudeOff, isOn: model.claudeAccess) { model.setClaudeAccess(!model.claudeAccess) }
+            button(.claude, model.claudeAccess ? .claudeOn : .claudeOff, isOn: model.claudeAccess) {
+                isRobotTipQuiet = true
+                model.setClaudeAccess(!model.claudeAccess)
+            }
                 .accessibilityLabel("Claude access")
                 .accessibilityValue(model.claudeAccess ? "On" : "Off")
-                .accessibilityHint("Lets Claude check for an update of F13 and install it. Version numbers go to its AI service.")
+                .accessibilityHint(model.claudeAccess ? "Turn off Claude access." : "Turn on Claude access.")
             button(.launch, model.autoLaunch ? .launchOn : .launchOff, isOn: model.autoLaunch) { model.setAutoLaunch(!model.autoLaunch) }
                 .accessibilityLabel("Auto-launch")
                 .accessibilityValue(model.autoLaunch ? "On" : "Off")
@@ -77,7 +100,7 @@ struct PanelView: View {
         .padding(.trailing, -5)
         .frame(height: 15.5)
         // The pointer does not say goodbye when the window closes under it.
-        .onChange(of: model.isOpen) { hovered = nil }
+        .onChange(of: model.isOpen) { hovered = nil; isRobotTipQuiet = false }
     }
 
     private func button(_ name: FooterButton, _ icon: FooterIcon, isOn: Bool = false, action: @escaping () -> Void) -> some View {
@@ -90,6 +113,7 @@ struct PanelView: View {
         .buttonStyle(.plain)
         .onHover { inside in
             if inside { hovered = name } else if hovered == name { hovered = nil }
+            if !inside, name == .claude { isRobotTipQuiet = false }
         }
     }
 
@@ -111,7 +135,8 @@ struct PanelView: View {
 
     private var tipText: String? {
         switch hovered {
-        case .claude: "Claude access \(model.claudeAccess ? "on" : "off")"
+        case .claude where isRobotTipQuiet: nil
+        case .claude: model.claudeAccess ? "Claude access on" : "Turn on Claude access."
         case .launch: "Auto-launch \(model.autoLaunch ? "on" : "off")"
         case .update where model.autoUpdate && model.updateNote != nil: model.updateNote
         case .update: "Auto-update \(model.autoUpdate ? "on" : "off"), \(version)"
