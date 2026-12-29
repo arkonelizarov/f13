@@ -44,16 +44,16 @@ F13 needs a Mac with Apple silicon and macOS 14 or later.
 
 Claude can check whether a newer F13 is out and install it for you. That is all it can do with F13 for now: it does not see or change your keys. Step by step: [superdone.co/f13#claude](https://superdone.co/f13#claude).
 
-1. In the F13 window, click the robot at the bottom so that it turns blue. Clicking it again turns Claude access off.
-2. Connect F13 to Claude Code:
+1. In the F13 window, click the robot at the bottom so that it turns blue.
+2. Paste this into Terminal:
 
    ```bash
    claude mcp add --scope user f13 -- /Applications/F13.app/Contents/MacOS/F13 --mcp
    ```
 
-3. Ask in your own words, for example "Is there an update for F13?", "Update F13" or "Which version of F13 do I have?"
+3. Start a new Claude Code session and ask in your own words, for example "Is there an update for F13?", "Update F13" or "Which version of F13 do I have?"
 
-Claude's AI service sees only the version numbers that F13 gives it. Claude can misread a request or follow text it found somewhere else, so keep Claude asking you before it updates. After F13 is updated, reconnect it: type `/mcp` in Claude Code, or quit and reopen the Claude app. To disconnect F13: `claude mcp remove --scope user f13`.
+Claude's AI service sees only the version numbers that F13 gives it. Claude can misread a request or follow text it found somewhere else, so keep Claude asking you before it updates. Clicking the robot again turns Claude access off.
 
 ## Questions
 
