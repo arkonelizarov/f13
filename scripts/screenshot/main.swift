@@ -1,5 +1,5 @@
 // Usage: screenshot FOLDER. Draws the real window and the logo into PNG files, with made-up keyboards.
-// No window is made, so none appears, not even off screen, and no real key is touched.
+// The window that holds the view is never shown, not even off screen, and no real key is touched.
 import AppKit
 import F13Core
 import SwiftUI
@@ -9,6 +9,11 @@ final class FakeKeyboard: Keyboard {
     var mapping: [KeyMapping] = []
     var refuses = false
     func write(_ mapping: [KeyMapping]) { if !refuses { self.mapping = mapping } }
+}
+
+/// Never ordered in, so it never appears, yet the view in it draws at twice the size, as on a Retina screen.
+final class Unshown: NSWindow {
+    override var backingScaleFactor: CGFloat { 2 }
 }
 
 func picture(_ size: NSSize, _ draw: () -> Void) -> NSBitmapImageRep {
@@ -42,9 +47,11 @@ MainActor.assumeIsolated {
         let model = AppModel(defaults: defaults, system: KeyboardSystem { [keyboard] })
         model.refresh()
         act(model, keyboard)
-        let view = NSHostingView(rootView: PanelView(model: model, hovered: hovered).environment(\.controlActiveState, .key))
+        let view = NSHostingView(rootView: PanelView(model: model, hovered: hovered)
+            .environment(\.controlActiveState, .key).environment(\.displayScale, 2))
         view.frame = NSRect(origin: .zero, size: view.fittingSize)
-        // Into memory only.
+        let window = Unshown(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: true)
+        window.contentView = view
         view.appearance = NSApp.appearance
         view.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
@@ -71,6 +78,7 @@ MainActor.assumeIsolated {
             shape.stroke()
         }, name)
         model.cancel()
+        window.contentView = nil
     }
     panel("screenshot.png")
     panel("waiting.png") { model, _ in model.choose(.f19) }
