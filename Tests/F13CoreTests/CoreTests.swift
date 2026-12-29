@@ -1557,7 +1557,15 @@ final class ReopenTests: XCTestCase {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         // A short name of its own, so that a real F13 on this Mac does not count.
         let name = "F13T\(Int.random(in: 1000...9999))", program = folder.appending(path: name)
-        try FileManager.default.copyItem(at: URL(filePath: "/bin/sh"), to: program)
+        // A small program of its own, never a copy of one of macOS's: macOS stops such copies, and may say they are damaged.
+        let source = folder.appending(path: "wait.c")
+        try "#include <unistd.h>\nint main(void) { sleep(30); return 0; }\n".write(to: source, atomically: true, encoding: .utf8)
+        let build = Process()
+        build.executableURL = URL(filePath: "/usr/bin/xcrun")
+        build.arguments = ["clang", "-o", program.path, source.path]
+        try build.run()
+        build.finish()
+        XCTAssertEqual(build.terminationStatus, 0, "the program was built")
         func isRunning() throws -> Bool {
             let shell = Process()
             shell.executableURL = URL(filePath: "/bin/sh")
@@ -1575,14 +1583,15 @@ final class ReopenTests: XCTestCase {
             return process
         }
         XCTAssertFalse(try isRunning())
-        // A shell under that name, waiting; what follows the command is only its name for itself.
-        let claude = try start(["-c", "sleep 30; :", "--mcp"])
+        let claude = try start(["--mcp"])
         defer { claude.terminate() }
         usleep(200_000)
+        XCTAssertTrue(claude.isRunning, "the program still runs, so the check means something")
         XCTAssertFalse(try isRunning(), "Claude's program is not the app")
-        let app = try start(["-c", "sleep 30; :", "--quietly"])
+        let app = try start(["--quietly"])
         defer { app.terminate() }
         usleep(200_000)
         XCTAssertTrue(try isRunning())
+        XCTAssertTrue(claude.isRunning && app.isRunning)
     }
 }
